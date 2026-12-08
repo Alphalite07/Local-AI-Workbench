@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Meridian Workstation</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand" title="Meridian Local-First Multi-Agent Workstation">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"></circle>
+            <polygon points="14.5 9.5 13 13 9.5 14.5 11 11 14.5 9.5" fill="currentColor"></polygon>
+          </svg>
+        </span>
+        <span class="brand-name">Meridian</span>
+        <span id="versionTag" class="version-tag">v0.1.0</span>
+      </div>
+      <div class="divider"></div>
+      <label class="field-inline">
+        <span class="field-label">Project</span>
+        <select id="projectSelect" class="select"></select>
+      </label>
+      <button id="btnNewProject" class="btn btn-ghost" title="Create, link, or manage projects">+ Project</button>
+    </div>
+
+    <div class="topbar-center">
+      <label class="field-inline">
+        <span class="field-label">Mode</span>
+        <select id="modeSelect" class="select">
+          <option value="engineering">Engineering</option>
+          <option value="research">Research</option>
+        </select>
+      </label>
+      <label class="field-inline">
+        <span class="field-label">Policy</span>
+        <select id="policySelect" class="select">
+          <option value="guarded">Guarded</option>
+          <option value="strict">Strict</option>
+          <option value="autonomous">Autonomous</option>
+        </select>
+      </label>
+      <button id="btnOffline" class="pill pill-offline on" title="Toggle strict offline network block">Offline: ON</button>
+      <button id="btnStepMode" class="pill" title="Pause before each agent turn">Step: OFF</button>
+    </div>
+
+    <div class="topbar-right">
+      <div class="ws-indicator" id="wsIndicator" title="WebSocket stream status">
+        <span class="ws-dot"></span>
+        <span id="statusBadge" class="status-text">Idle</span>
+      </div>
+      <span id="roundBadge" class="round-badge">0/24</span>
+      <button id="btnPause" class="btn btn-ghost" disabled>Pause</button>
+      <button id="btnStepNext" class="btn btn-ghost" disabled>Next</button>
+      <button id="btnStop" class="btn btn-danger" disabled>Stop</button>
+      <button id="btnSettings" class="btn btn-ghost" title="Configure models &amp; provider">Settings</button>
+      <button id="btnHealth" class="btn btn-ghost" title="Check LLM endpoint &amp; model availability">Health</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Left Rail: Workspace Files & Telemetry -->
+    <aside class="rail-left">
+      <div class="pane-header">
+        <span>Workspace</span>
+        <div class="pane-actions">
+          <button id="btnIndexWorkspace" class="btn-xs" title="Index workspace documents into FTS5 + Vector library">Index</button>
+          <button id="btnRefreshFiles" class="btn-xs" title="Reload file list">Refresh</button>
+        </div>
+      </div>
+      <div id="workspacePath" class="subpath" title="Active workspace directory"></div>
+      <div class="filter-bar">
+        <input id="fileFilter" class="input input-sm" type="search" placeholder="Filter files..." />
+      </div>
+      <div id="fileTree" class="file-tree"></div>
+      <div class="stats-bar" id="statsBar"></div>
+    </aside>
+
+    <!-- Center Stage: Run Timeline + Approval Gate + Composer -->
+    <section class="stage">
+      <div class="stage-header">
+        <span id="runMeta" class="muted">Ready. Select a project and enter an objective below.</span>
+        <div class="stage-actions">
+          <button id="btnClearStream" class="btn-xs">Clear View</button>
+        </div>
+      </div>
+
+      <div id="timeline" class="timeline">
+        <div class="empty-hero" id="emptyHero">
+          <div class="hero-title">Meridian Multi-Agent Workstation</div>
+          <p class="hero-sub">
+            Human-gated collaboration between <strong>Director</strong>, <strong>Engineer</strong>, and <strong>Reviewer</strong>
+            with isolated project SQLite stores, hybrid FTS5 + vector RAG, verbatim evidence verification, and diff-previewed sandboxing.
+          </p>
+          <div class="hero-grid">
+            <div class="hero-card">
+              <div class="hero-card-title">Engineering Mode</div>
+              <div class="hero-card-desc">Architecture checklist in <code>board.md</code>, syntax-checked edits, automatic backups, and independent QA review.</div>
+            </div>
+            <div class="hero-card">
+              <div class="hero-card-title">Research Mode</div>
+              <div class="hero-card-desc">Hybrid document search, verbatim quote verification, multi-domain corroboration, and MD/DOCX/PDF report export.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Docked Approval / Diff / Question Gate -->
+      <div id="approvalDrawer" class="approval-drawer hidden">
+        <div class="approval-head">
+          <div>
+            <span id="approvalTag" class="approval-tag">GATE</span>
+            <strong id="approvalTitle"></strong>
+          </div>
+          <span id="approvalCount" class="muted"></span>
+        </div>
+        <div id="approvalDetail" class="approval-detail"></div>
+        <pre id="approvalDiff" class="approval-diff hidden"></pre>
+        <div class="approval-actions">
+          <input id="approvalNote" class="input" type="text" placeholder="Optional note or answer..." />
+          <button id="btnAllow" class="btn btn-primary">Allow</button>
+          <button id="btnAlways" class="btn btn-ghost">Always Category</button>
+          <button id="btnDeny" class="btn btn-danger">Deny</button>
+        </div>
+      </div>
+
+      <form id="composerForm" class="composer">
+        <textarea id="objectiveInput" rows="2" placeholder="Describe the engineering task or research objective (Enter to run, Shift+Enter for newline, or interject while running)..."></textarea>
+        <div class="composer-right">
+          <button id="btnRun" type="submit" class="btn btn-primary">Run</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Right Inspector: Board, File Preview, Evidence, Audit -->
+    <aside class="rail-right">
+      <div class="tabs">
+        <button class="tab active" data-tab="board">Board</button>
+        <button class="tab" data-tab="file">File</button>
+        <button class="tab" data-tab="evidence">Evidence</button>
+        <button class="tab" data-tab="audit">Audit</button>
+      </div>
+      <div class="tab-body">
+        <!-- Board Tab -->
+        <div id="tab-board" class="tab-panel active">
+          <div class="panel-toolbar">
+            <span class="section-title m0">Project Board (<code>board.md</code>)</span>
+            <div class="pane-actions">
+              <button id="btnBoardEdit" class="btn-xs">Edit</button>
+              <button id="btnBoardSave" class="btn-xs btn-primary hidden">Save</button>
+              <button id="btnBoardCancel" class="btn-xs hidden">Cancel</button>
+            </div>
+          </div>
+          <div id="boardRendered" class="md-view muted">No board.md yet.</div>
+          <textarea id="boardEditor" class="board-editor hidden" rows="18" placeholder="# Plan&#10;- [ ] Step 1"></textarea>
+        </div>
+
+        <!-- File Preview Tab -->
+        <div id="tab-file" class="tab-panel">
+          <div class="panel-toolbar">
+            <span id="filePreviewHeader" class="subpath-inline">Select a file from the workspace tree.</span>
+            <div class="pane-actions">
+              <button id="btnToggleMdPreview" class="btn-xs hidden">Rendered</button>
+              <a id="btnDownloadFile" class="btn-xs hidden" href="#" download>Download</a>
+            </div>
+          </div>
+          <div id="filePreviewMd" class="md-view hidden"></div>
+          <div id="filePreviewCode" class="code-lines hidden"></div>
+          <pre id="filePreviewText" class="code-view"></pre>
+          <img id="filePreviewImg" class="img-preview hidden" alt="Preview" />
+        </div>
+
+        <!-- Evidence & Memory Tab -->
+        <div id="tab-evidence" class="tab-panel">
+          <div class="section-title">Hybrid Library Search (FTS5 + Vector)</div>
+          <form id="libSearchForm" class="inline-form">
+            <input id="libSearchInput" class="input input-sm" type="search" placeholder="Search indexed passages..." />
+            <button type="submit" class="btn btn-xs">Search</button>
+          </form>
+          <div id="libSearchResults" class="card-list mt-sm"></div>
+
+          <div class="panel-toolbar mt-md">
+            <span class="section-title m0">Indexed Sources</span>
+            <button id="btnAddSource" class="btn-xs">+ Add Text</button>
+          </div>
+          <div id="sourcesList" class="card-list"></div>
+
+          <div class="panel-toolbar mt-md">
+            <span class="section-title m0">Findings Ledger</span>
+          </div>
+          <div id="findingsList" class="card-list"></div>
+
+          <div class="panel-toolbar mt-md">
+            <span class="section-title m0">Export Evidence Report</span>
+          </div>
+          <form id="exportReportForm" class="export-bar">
+            <input id="reportTitleInput" class="input input-sm" placeholder="Report title..." />
+            <select id="reportFormatSelect" class="select select-sm">
+              <option value="md">Markdown</option>
+              <option value="docx">DOCX</option>
+              <option value="pdf">PDF</option>
+            </select>
+            <button type="submit" class="btn btn-xs btn-primary">Export</button>
+          </form>
+
+          <div class="panel-toolbar mt-md">
+            <span class="section-title m0">Project Memory</span>
+            <button id="btnAddFact" class="btn-xs">+ Add</button>
+          </div>
+          <div id="factsList" class="card-list"></div>
+
+          <div class="panel-toolbar mt-md">
+            <span class="section-title m0">Operational Lessons</span>
+            <button id="btnAddLesson" class="btn-xs">+ Add</button>
+          </div>
+          <div id="lessonsList" class="card-list"></div>
+        </div>
+
+        <!-- Audit & Runs Tab -->
+        <div id="tab-audit" class="tab-panel">
+          <div class="panel-toolbar">
+            <span class="section-title m0">Active Models</span>
+            <button id="btnOpenSettingsInline" class="btn-xs">Configure</button>
+          </div>
+          <div id="modelsBox" class="card-list"></div>
+
+          <div class="section-title mt-md">Recent Runs (click to replay)</div>
+          <div id="runsList" class="card-list"></div>
+
+          <div class="panel-toolbar mt-md">
+            <span class="section-title m0">Policy &amp; Network Audit</span>
+            <select id="auditCategoryFilter" class="select select-xs">
+              <option value="">All</option>
+              <option value="exec">exec</option>
+              <option value="write">write</option>
+              <option value="network">network</option>
+              <option value="delete">delete</option>
+              <option value="export">export</option>
+            </select>
+          </div>
+          <div id="auditList" class="card-list"></div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <!-- Create / Manage Projects Modal -->
+  <dialog id="projectModal" class="modal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <strong>Projects &amp; Workspaces</strong>
+        <button type="button" id="closeProjectModal" class="btn-xs">Close</button>
+      </div>
+      <form id="projectModalForm" class="modal-form">
+        <label class="modal-field">
+          <span>Project Name</span>
+          <input id="projName" class="input" required placeholder="e.g. Paleobioacoustics Study" />
+        </label>
+        <label class="modal-field">
+          <span>Mode</span>
+          <select id="projMode" class="select">
+            <option value="engineering">Engineering</option>
+            <option value="research">Research</option>
+          </select>
+        </label>
+        <label class="modal-field">
+          <span>Existing Workspace Folder (optional — blank creates isolated workspace)</span>
+          <input id="projWorkspace" class="input" placeholder="e.g. ./workspaces/my-project or /path/to/repo" />
+        </label>
+        <label class="modal-field">
+          <span>Description</span>
+          <input id="projDesc" class="input" placeholder="Short project scope" />
+        </label>
+        <div class="modal-foot">
+          <button type="submit" class="btn btn-primary">Create &amp; Switch</button>
+        </div>
+      </form>
+      <div class="modal-divider"></div>
+      <div class="section-title m0">Manage Existing Projects</div>
+      <div id="projectManageList" class="card-list"></div>
+    </div>
+  </dialog>
+
+  <!-- Settings Modal -->
+  <dialog id="settingsModal" class="modal">
+    <form method="dialog" id="settingsForm" class="modal-card">
+      <div class="modal-head">
+        <strong>Model &amp; Provider Settings</strong>
+        <button type="button" id="closeSettingsModal" class="btn-xs">Close</button>
+      </div>
+      <div class="modal-grid">
+        <label class="modal-field">
+          <span>Provider</span>
+          <select id="setProvider" class="select">
+            <option value="ollama">Ollama (Local)</option>
+            <option value="openai_compat">OpenAI-Compatible API</option>
+          </select>
+        </label>
+        <label class="modal-field">
+          <span>Max Rounds Budget</span>
+          <input id="setMaxRounds" class="input" type="number" min="4" max="100" value="24" />
+        </label>
+      </div>
+      <label class="modal-field">
+        <span>Ollama URL</span>
+        <input id="setOllamaUrl" class="input" placeholder="http://localhost:11434" />
+      </label>
+      <label class="modal-field">
+        <span>OpenAI-Compatible Base URL (used when provider is OpenAI-Compatible)</span>
+        <input id="setApiBaseUrl" class="input" placeholder="https://api.openai.com/v1" />
+      </label>
+      <label class="modal-field">
+        <span>API Key (leave blank to keep existing)</span>
+        <input id="setApiKey" class="input" type="password" placeholder="••••••••" autocomplete="off" />
+      </label>
+      <datalist id="modelSuggestions"></datalist>
+      <div class="modal-grid">
+        <label class="modal-field">
+          <span>Director Model</span>
+          <input id="setDirectorModel" class="input" list="modelSuggestions" />
+        </label>
+        <label class="modal-field">
+          <span>Engineer Model</span>
+          <input id="setEngineerModel" class="input" list="modelSuggestions" />
+        </label>
+        <label class="modal-field">
+          <span>Reviewer Model</span>
+          <input id="setReviewerModel" class="input" list="modelSuggestions" />
+        </label>
+        <label class="modal-field">
+          <span>Embedding Model</span>
+          <input id="setEmbedModel" class="input" list="modelSuggestions" />
+        </label>
+      </div>
+      <label class="modal-field">
+        <span>Vision Model</span>
+        <input id="setVisionModel" class="input" list="modelSuggestions" />
+      </label>
+      <div class="modal-foot">
+        <button type="submit" class="btn btn-primary">Save Settings</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Health Modal -->
+  <dialog id="healthModal" class="modal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <strong>Environment &amp; Model Health</strong>
+        <button type="button" id="closeHealthModal" class="btn-xs">Close</button>
+      </div>
+      <div id="healthOutput" class="health-grid">Checking...</div>
+    </div>
+  </dialog>
+
+  <!-- Source Document Inspector Modal -->
+  <dialog id="sourceModal" class="modal modal-wide">
+    <div class="modal-card">
+      <div class="modal-head">
+        <strong id="sourceModalTitle">Source Document</strong>
+        <button type="button" id="closeSourceModal" class="btn-xs">Close</button>
+      </div>
+      <div id="sourceModalMeta" class="muted"></div>
+      <pre id="sourceModalBody" class="code-view source-scroll"></pre>
+    </div>
+  </dialog>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

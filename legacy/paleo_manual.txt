@@ -1,0 +1,299 @@
+================================================================================
+           PALEO.PY -- COMPLETE FUNCTIONAL SPECIFICATION & CLI MANUAL
+================================================================================
+
+This document details:
+  1. ALL FUNCTIONS, TASKS, AND PIPELINE PROCESSES PERFORMED BY THE CODE
+  2. CLI COMMANDS FOR EVERY OPERATIONAL MODE (DATA ENTRY, CHECKS, PLOTTING)
+  3. ARTIFACTS AND OUTPUT FILES GENERATED
+
+--------------------------------------------------------------------------------
+1. COMPREHENSIVE BREAKDOWN OF WHAT THE CODE DOES
+--------------------------------------------------------------------------------
+
+A. DATABASE MANAGEMENT & INITIALIZATION
+   - Seed Dataset Auto-Generation: If no database file exists, automatically 
+     initializes a verified N = 30 fossil dataset (15 Theropoda/Avialae, 15 
+     Mammaliaformes) with literature vouchers, skull lengths, body masses, 
+     and cochlear duct lengths (CDL).
+   - Atomic File Operations: All database writes are staged through temporary 
+     files (.tmp) and atomically swapped to eliminate file corruption risks.
+   - Automated Timestamped Backups: When overwriting or updating data, creates 
+     a snapshot backup (e.g., paleo_dataset.20261014-160000.bak.csv).
+   - Empty DB Mode: Allows starting an empty study without the seed dataset.
+
+B. DATA STANDARDIZATION & PRE-PROCESSING
+   - Column Sanitization: Trims whitespace, standardizes column headers, and 
+     removes trailing blank lines.
+   - Strict Type Coercion: Validates and coerces all numerical columns 
+     (Body_Mass_g, Skull_Length_mm, CDL_mm, f_max_kHz) while trapping non-numeric, 
+     blank, NaN, or infinite values.
+   - Text Normalization: Condenses irregular spacing in taxon names.
+
+C. BIOLOGICAL & PHYSICAL VALIDATION ENGINE
+   - Latin Binomial Syntax: Validates generic + specific epithets via regex.
+   - Clade Taxonomy Constraints: Validates clade naming formats; enforces 
+     pre-approved clades (Theropoda, Mammaliaformes) unless user explicitly allows 
+     new groups.
+   - Museum Voucher Auditing: Validates museum/institution voucher identifiers.
+   - Morphological Range Checks: Enforces plausible physiological boundaries:
+       * Body Mass: 0.5 g to 100,000,000 g
+       * Skull Length: 5.0 mm to 3,000.0 mm
+       * CDL: 1.0 mm to 60.0 mm
+   - Anatomical Consistency: Rejects specimens where Cochlear Duct Length (CDL) 
+     exceeds or equals Skull Length.
+   - Allometric Ratio Bounds: Verifies that CDL/Skull Length ratio remains within 
+     biologically plausible limits (0.005 to 0.600).
+   - Robust Within-Clade Outlier Detection: Computes Median Absolute Deviation 
+     (MAD) robust z-scores for log10(CDL / Skull_Length) within each clade and flags 
+     specimens exceeding |robust z| > 4.5.
+   - Case-Insensitive Duplicate Detection: Identifies duplicate species names or 
+     re-used specimen museum voucher numbers.
+   - Sample Size Adequacy: Warns if any clade has fewer than 5 specimens (insufficient 
+     degrees of freedom for reliable regression).
+
+D. BIOMECHANICAL AUDIT & HEARING FREQUENCY DERIVATION
+   - Archosaur/Theropod Modeling (Gleich et al., 2005):
+       * Basilar Papilla Length: BPL = (2/3) * CDL
+       * Best Hearing Frequency : f_best = 5.7705 * exp(-0.25 * BPL) [in kHz]
+       * High-Frequency Cutoff  : f_max  = 1.8436 * f_best + 1.0426   [in kHz]
+   - Theropod Cross-Validation: If an f_max is manually reported for a theropod, 
+     it cross-checks the number against the Gleich equations and flags errors if 
+     it deviates by more than 0.01 kHz.
+   - Mammaliaform Auditory Mechanics: Audits supplied f_max frequencies derived from 
+     basilar membrane compliance, primary/secondary jaw joint decoupling, and 
+     middle ear ossicle miniaturization (Rosowski 1992, Manley 2018).
+
+E. SAFE INCREMENTAL DATA INGESTION & BATCH MERGING
+   - Multi-Stage Merge Verification: Evaluates incoming rows against stored 
+     taxa before committing to disk.
+   - Duplicate Handling: Flags identical records as unchanged.
+   - Conflict Prevention: Rejects contradictory records (same taxon/voucher with 
+     different measurements) unless explicit update flag is provided.
+   - Combined Gatekeeper: If merging a batch causes the combined dataset to fail 
+     validation, the entire batch is rejected with zero disk modifications.
+
+F. STATISTICAL MATRIX REGRESSION & HYPOTHESIS TESTING
+   - Custom Linear Algebra Engine: Solves normal equations via matrix inversion 
+     and least-squares: beta = (X'X)^(-1) X'Y.
+   - Classical Variance & Error Decomposition: Derives SS_tot, SS_reg, SS_res, 
+     MS_reg, MS_res, F-statistic, R^2, and Adjusted R^2.
+   - Classical OLS Standard Errors: Cov = MS_res * (X'X)^(-1).
+   - Robust Standard Errors (HC3): Computes MacKinnon & White (1985) 
+     heteroscedasticity-consistent standard errors to verify findings against 
+     unequal variance across body mass orders of magnitude.
+   - Null Hypothesis (H0 - Pure Allometry): Fits log10(f_max) ~ log10(Mass).
+   - Alternative Hypothesis (Ha - ANCOVA Grade Shift): Fits 
+     log10(f_max) ~ log10(Mass) + Clade_Dummy.
+   - Model Comparison Metrics:
+       * Nested Partial F-Test (directly comparing H0 vs. Ha)
+       * Akaike Information Criterion (AIC)
+       * Bayesian Information Criterion (BIC)
+       * Delta-AIC and Delta-BIC calculation with qualitative strength labeling
+   - Assumption Testing (Interaction Model): Fits full interaction model 
+     log10(f_max) ~ log10(Mass) * Clade to formally test the ANCOVA 
+     equal-slopes assumption.
+   - Exact Multivariate Confidence Envelopes: Derives prediction standard 
+     errors using covariance projections: Var(y_hat) = X0 * Cov * X0'.
+
+G. REGRESSION DIAGNOSTICS & RESIDUAL AUDITING
+   - Leverage Scores (Hat Matrix): h_ii = diag(X (X'X)^(-1) X').
+   - Studentized Residuals (Externally Studentized): Identifies statistical outliers.
+   - Cook's Distance: Quantifies specimen influence on regression coefficients.
+   - Normality of Residuals: Shapiro-Wilk test (W-statistic and p-value).
+   - Heteroscedasticity: Studentized Breusch-Pagan test (Koenker, 1981 LM test).
+   - Residual Stratification: Evaluates whether residuals under H0 are 
+     one-sided per clade, proving phylogenetic misspecification.
+
+H. NUMERICAL CROSS-CHECK ENGINE (SELF-VERIFICATION)
+   - Equation Monotonicity: Confirms derived f_max decreases monotonically with CDL.
+   - Vectorization Parity: Verifies vectorized Gleich formulas against scalar loops.
+   - Transform Inversion: Asserts 10^(log10(f_max)) == f_max.
+   - Conservation of Energy: Asserts SS_tot == SS_reg + SS_res.
+   - Orthogonality: Asserts residuals are orthogonal to design columns (X'e == 0).
+   - QR Decomposition Solver: Independently derives beta via QR factorization.
+   - SciPy Comparison: Validates slope, intercept, R^2, and p against scipy.stats.
+   - Wald Identity: Asserts Partial F equals Wald F for dummy terms.
+   - Statsmodels Cross-Check (Optional): If statsmodels is installed, fits formulas 
+     independently and checks beta, SE, p, R^2, AIC, BIC, and anova_lm.
+
+I. PALEO-ACOUSTIC ECOLOGICAL BENCHMARKING
+   - Fossil Soundscape Comparison: Compares hearing limits against the 6.40 kHz 
+     calling pitch of Middle Jurassic katydid Archaboilus musicus and the 
+     5.0-8.5 kHz Ensiferan acoustic communication band.
+   - Shortfall / Clearance Margins: Quantifies highest theropod hearing deficit 
+     vs. lowest mammal hearing margin.
+   - Body-Mass Extrapolations: Predicts auditory limits for user-specified 
+     body masses (e.g., 30g, 100g, 500g, 1000g, 5000g).
+
+J. PUBLICATION GRAPHICS & ARTIFACT GENERATION
+   - Main Scientific Plot (300 DPI):
+       * Panel A: Null model (allometry line, confidence band, insect line).
+       * Panel B: ANCOVA model (separate clade lines, exact confidence bands, 
+         Ensiferan shaded acoustic band, Archaboilus pitch line, and grade-shift 
+         annotated arrow with p-values).
+   - Model Diagnostics Plot (200 DPI):
+       * Residuals vs. Fitted values by clade.
+       * Normal Q-Q Plot of residuals.
+       * Cook's Distance bar chart with 4/n cutoff line.
+   - Markdown & CSV Exporting: Generates ready-to-publish tables and summaries.
+
+
+--------------------------------------------------------------------------------
+2. COMMANDS AND EXECUTION EXAMPLES
+--------------------------------------------------------------------------------
+
+A. BASIC RUNS
+--------------------------------------------------------------------------------
+1. Standard Full Analysis (Default Seed Dataset):
+   Runs validation, fits models, runs self-checks, prints console report, and 
+   exports all output files and plots to ./paleo_output/:
+   
+   python paleo.py
+
+2. Custom Database File:
+   Run analysis on a specific database file instead of the default:
+   
+   python paleo.py --db my_project_taxa.csv
+
+3. Custom Output Directory:
+   Direct all generated plots, reports, and CSV tables to a specific folder:
+   
+   python paleo.py --outdir results_2026/
+
+
+B. DATA INSPECTION & VALIDATION ONLY
+--------------------------------------------------------------------------------
+4. Validate Dataset Without Running Regressions or Plots:
+   Audits the dataset for schema errors, duplicate vouchers, invalid ranges, 
+   and Gleich equation consistency without generating figures:
+   
+   python paleo.py --validate-only
+
+5. Strict Validation Mode:
+   Treats biological plausibility warnings (e.g., borderline CDL/skull ratios 
+   or low clade sample sizes) as hard fatal errors (exit code 1):
+   
+   python paleo.py --validate-only --strict
+
+6. Export Blank CSV Template:
+   Generates a blank, correctly formatted CSV file with required and optional 
+   headers for entering new fossil data:
+   
+   python paleo.py --export-template new_specimens_template.csv
+
+
+C. DATA INGESTION & BATCH MERGING
+--------------------------------------------------------------------------------
+7. Dry-Run Merge Preview (Safe Simulation):
+   Validates new fossil specimens from a CSV, tests how they merge with the 
+   existing database, and checks for conflicts without writing anything to disk:
+   
+   python paleo.py --add new_taxa.csv --dry-run
+
+8. Merge New Records into Database:
+   Validates new taxa, appends them to the database, creates an automatic backup 
+   of the old database, and re-runs the entire analytical pipeline:
+   
+   python paleo.py --add new_taxa.csv
+
+9. Merge Multiple Files Simultaneously:
+   python paleo.py --add jurassic_taxa.csv cretaceous_taxa.csv
+
+10. Update Existing Stored Taxa (Corrections / Revisions):
+    By default, conflicting records for already known taxa are rejected. 
+    Use this flag to allow overwriting stored records with updated values:
+    
+    python paleo.py --add revised_measurements.csv --update-existing
+
+11. Introduce New Evolutionary Clades:
+    By default, clades other than 'Theropoda' and 'Mammaliaformes' are rejected. 
+    Use this flag to allow additional clades (e.g., Pseudosuchia, Cynodontia):
+    
+    python paleo.py --add archosaurs.csv --allow-new-clades
+
+
+D. CUSTOM BENCHMARKS & MODELING OPTIONS
+--------------------------------------------------------------------------------
+12. Fast / Headless Run (Skip Figure Rendering):
+    Skips matplotlib rendering (ideal for compute clusters or quick terminal audits):
+    
+    python paleo.py --no-plot
+
+13. Custom Insect Song Frequency:
+    Change the ecological benchmark pitch from 6.40 kHz to a custom frequency 
+    (e.g., 8.0 kHz):
+    
+    python paleo.py --insect-pitch 8.0
+
+14. Custom Body Masses for Prediction Table:
+    Evaluate predicted hearing limits at custom body weights (in grams):
+    
+    python paleo.py --masses 25 75 250 1500 8000 50000
+
+15. Initialize Clean Study (No Seed Data):
+    Start a brand new project without the default 30 taxa:
+    
+    python paleo.py --db fresh_study.csv --no-seed --add my_taxa.csv
+
+
+--------------------------------------------------------------------------------
+3. OUTPUT ARTIFACTS GENERATED IN OUTDIR (default: ./paleo_output/)
+--------------------------------------------------------------------------------
+
+1. report.txt
+   The exhaustive, formatted scientific derivation report containing:
+     - Section 0: Validation issues and numerical cross-check table.
+     - Section 1: Biomechanical specimen audit (CDL -> BPL -> f_best -> f_max).
+     - Section 2: Null hypothesis (H0) ordinary least squares parameters.
+     - Section 3: Alternative hypothesis (Ha) ANCOVA parameters & HC3 errors.
+     - Section 4: Partial F-test, AIC/BIC model selection, grade-shift multiplier.
+     - Section 5: Shapiro-Wilk, Breusch-Pagan, leverage, and Cook's D diagnostics.
+     - Section 6: Ecological soundscape clearance/deficit analysis.
+     - Section 7: Body-mass specific auditory threshold predictions.
+     - Section 8: Methodological caveats.
+
+2. model_summary.md
+   Clean GitHub-flavored Markdown document containing formatted parameter tables, 
+   standard errors (classical and HC3), t-values, p-values, 95% confidence intervals, 
+   and hypothesis test summaries ready to paste directly into manuscripts or notes.
+
+3. mesozoic_auditory_partition.png (300 DPI)
+   Publication-ready dual-panel figure:
+     - Panel A: Allometric scaling under H0 (pure body mass constraint).
+     - Panel B: ANCOVA grade shift under Ha displaying early mammalian acoustic 
+       emancipation, 95% confidence bands, Ensiferan communication band, and 
+       annotated shift magnitude.
+
+4. model_diagnostics.png (200 DPI)
+   Three-panel regression diagnostic figure:
+     - Panel 1: Residuals vs. Fitted values.
+     - Panel 2: Normal Q-Q probability plot of residuals.
+     - Panel 3: Cook's distance bar plot with 4/n significance threshold.
+
+5. analysis_table.csv
+   The full processed empirical dataset with all log10 transforms, derived BPL, 
+   derived f_best, and final f_max frequencies for all specimens.
+
+6. model_coefficients.csv
+   Raw CSV table of all ANCOVA model coefficients, classical standard errors, 
+   HC3 robust standard errors, t-statistics, p-values, and 95% confidence intervals.
+
+7. validation_report.csv
+   Log of all biological, morphological, schema, and outlier checks across all 
+   taxa, including issue severity (INFO, WARNING, ERROR).
+
+8. cross_checks.csv
+   Audit table of all internal numerical consistency and cross-check tests 
+   (monotony, QR solver parity, normal equations, SciPy/Statsmodels parity).
+
+
+--------------------------------------------------------------------------------
+4. SCRIPT EXIT CODES
+--------------------------------------------------------------------------------
+  Exit Code 0: Successful execution. All checks and models passed.
+  Exit Code 1: Data validation failure (e.g., schema error, negative measurement,
+               impossible anatomy, or unresolvable database conflict).
+  Exit Code 2: Numerical solver cross-check failure (indicates an internal 
+               mathematical inconsistency or solver divergence).
+================================================================================
