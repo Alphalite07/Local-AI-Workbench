@@ -53,6 +53,7 @@
         <span id="statusBadge" class="status-text">Idle</span>
       </div>
       <span id="roundBadge" class="round-badge">0/24</span>
+      <span id="tokenBadge" class="round-badge hidden" title="Session token usage">0 tok</span>
       <button id="btnPause" class="btn btn-ghost" disabled>Pause</button>
       <button id="btnStepNext" class="btn btn-ghost" disabled>Next</button>
       <button id="btnStop" class="btn btn-danger" disabled>Stop</button>
@@ -67,10 +68,12 @@
       <div class="pane-header">
         <span>Workspace</span>
         <div class="pane-actions">
+          <button id="btnUploadFile" class="btn-xs" title="Upload file into workspace">Upload</button>
           <button id="btnIndexWorkspace" class="btn-xs" title="Index workspace documents into FTS5 + Vector library">Index</button>
           <button id="btnRefreshFiles" class="btn-xs" title="Reload file list">Refresh</button>
         </div>
       </div>
+      <input id="fileUploadInput" type="file" class="hidden" multiple />
       <div id="workspacePath" class="subpath" title="Active workspace directory"></div>
       <div class="filter-bar">
         <input id="fileFilter" class="input input-sm" type="search" placeholder="Filter files..." />
@@ -99,10 +102,12 @@
             <div class="hero-card">
               <div class="hero-card-title">Engineering Mode</div>
               <div class="hero-card-desc">Architecture checklist in <code>board.md</code>, syntax-checked edits, automatic backups, and independent QA review.</div>
+              <button type="button" class="btn-xs hero-try" data-mode="engineering" data-prompt="Audit the current workspace files, create a checklist in board.md, write unit tests for edge cases, and verify all tests pass.">Try Engineering Task</button>
             </div>
             <div class="hero-card">
               <div class="hero-card-title">Research Mode</div>
               <div class="hero-card-desc">Hybrid document search, verbatim quote verification, multi-domain corroboration, and MD/DOCX/PDF report export.</div>
+              <button type="button" class="btn-xs hero-try" data-mode="research" data-prompt="Index the workspace documents, extract key findings with verbatim quotes into the Evidence Ledger, cross-check sources, and export a summary report.">Try Research Task</button>
             </div>
           </div>
         </div>
@@ -242,6 +247,12 @@
             </select>
           </div>
           <div id="auditList" class="card-list"></div>
+
+          <div class="panel-toolbar mt-md">
+            <span class="section-title m0">Backups &amp; Trash Recovery</span>
+            <button id="btnRefreshRecovery" class="btn-xs">Refresh</button>
+          </div>
+          <div id="recoveryList" class="card-list"></div>
         </div>
       </div>
     </aside>
@@ -368,6 +379,35 @@
       <div id="sourceModalMeta" class="muted"></div>
       <pre id="sourceModalBody" class="code-view source-scroll"></pre>
     </div>
+  </dialog>
+
+  <!-- Quick-Add Entry Modal (Source / Memory / Lesson) -->
+  <dialog id="entryModal" class="modal">
+    <form method="dialog" id="entryModalForm" class="modal-card">
+      <div class="modal-head">
+        <strong id="entryModalTitle">Add Entry</strong>
+        <button type="button" id="closeEntryModal" class="btn-xs">Close</button>
+      </div>
+      <label class="modal-field" id="entryFieldPrimary">
+        <span id="entryPrimaryLabel">Title</span>
+        <input id="entryPrimaryInput" class="input" />
+      </label>
+      <label class="modal-field" id="entryFieldSelect">
+        <span id="entrySelectLabel">Role / Kind</span>
+        <select id="entrySelectInput" class="select"></select>
+      </label>
+      <label class="modal-field" id="entryFieldSecondary">
+        <span id="entrySecondaryLabel">URL / Tags (optional)</span>
+        <input id="entrySecondaryInput" class="input" />
+      </label>
+      <label class="modal-field">
+        <span id="entryBodyLabel">Content</span>
+        <textarea id="entryBodyInput" class="board-editor" rows="6" required></textarea>
+      </label>
+      <div class="modal-foot">
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
   </dialog>
 
   <script type="module" src="/static/app.js"></script>

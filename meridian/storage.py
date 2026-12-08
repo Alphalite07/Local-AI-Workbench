@@ -181,6 +181,8 @@ class ProjectStore:
                     summary TEXT NOT NULL DEFAULT '',
                     rating INTEGER,
                     rating_note TEXT NOT NULL DEFAULT '',
+                    prompt_tokens INTEGER NOT NULL DEFAULT 0,
+                    completion_tokens INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL
                 );
 
@@ -204,6 +206,14 @@ class ProjectStore:
                 );
                 """
             )
+            for col_sql in (
+                "ALTER TABLE runs ADD COLUMN prompt_tokens INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE runs ADD COLUMN completion_tokens INTEGER NOT NULL DEFAULT 0",
+            ):
+                try:
+                    self.db.execute(col_sql)
+                except sqlite3.OperationalError:
+                    pass
             self.db.commit()
 
     # ------------------------------------------------------------------
@@ -581,15 +591,27 @@ class ProjectStore:
         net_requests: int,
         duration_sec: float,
         summary: str = "",
+        prompt_tokens: int = 0,
+        completion_tokens: int = 0,
     ) -> None:
         with self.lock:
             self.db.execute(
                 """
                 UPDATE runs
-                SET status=?, rounds=?, failures=?, net_requests=?, duration_sec=?, summary=?
+                SET status=?, rounds=?, failures=?, net_requests=?, duration_sec=?, summary=?, prompt_tokens=?, completion_tokens=?
                 WHERE id=?
                 """,
-                (status, rounds, failures, net_requests, round(duration_sec, 2), summary, run_id),
+                (
+                    status,
+                    rounds,
+                    failures,
+                    net_requests,
+                    round(duration_sec, 2),
+                    summary,
+                    int(prompt_tokens),
+                    int(completion_tokens),
+                    run_id,
+                ),
             )
             self.db.commit()
 

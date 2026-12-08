@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import mimetypes
 import os
 import re
@@ -24,7 +25,7 @@ from .orchestrator import Orchestrator
 from .policy import PolicyEngine
 from .projects import ProjectManager, ProjectMeta
 from .storage import ProjectStore
-from .tools import extract_document_text
+from .tools import extract_document_text, sanitize_pdf_text
 
 
 class CreateProjectBody(BaseModel):
@@ -119,6 +120,16 @@ class ExportReportBody(BaseModel):
     format: str = "md"
 
 
+class UploadFileBody(BaseModel):
+    filename: str
+    content_base64: str
+    auto_index: bool = False
+
+
+class RecoveryItemBody(BaseModel):
+    name: str
+
+
 def _is_within(base: Path, target: Path) -> bool:
     try:
         return os.path.commonpath([str(base.resolve()), str(target.resolve())]) == str(base.resolve())
@@ -206,6 +217,8 @@ class WorkstationRuntime:
                 "current_role": self.orchestrator.current_role,
                 "round": self.orchestrator.round_count,
                 "max_rounds": self.config.budgets.max_rounds,
+                "prompt_tokens": self.orchestrator.prompt_tokens,
+                "completion_tokens": self.orchestrator.completion_tokens,
                 "approval_mode": self.policy.approval_mode,
                 "offline_mode": self.policy.offline_mode,
                 "net_used": self.policy.net_used,
@@ -472,6 +485,67 @@ def create_app(config: Optional[MeridianConfig] = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="File not found inside workspace.")
         return FileResponse(str(target), filename=target.name)
 
+    @app.post("/api/files/upload")
+    async def upload_workspace_file(body: UploadFileBody) -> dict[str, Any]:
+        raw_name = Path((body.filename or "").strip()).name
+        safe_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", raw_name).strip(". ")
+        if not safe_name:
+            raise HTTPException(status_code=400, detail="Invalid filename.")
+        try:
+            payload = base64.b64decode(body.content_base64, validate=True)
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid base64 payload.")
+        if len(payload) > 25 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Uploaded file exceeds 25 MB limit.")
+
+        ws = rt.project.workspace_dir.resolve()
+        target = (ws / safe_name).resolve()
+        if not _is_within(ws, target):
+            raise HTTPException(status_code=400, detail="Target path outside workspace.")
+        if target.is_file():
+            rt.policy.backup_file(target)
+        target.write_bytes(payload)
+        rt.store.log_audit("Human", "upload", safe_name, "ok", f"{len(payload)} bytes")
+
+        indexed_sid: Optional[int] = None
+        if body.auto_index:
+            txt, _ = extract_document_text(target)
+            if txt:
+                sid, _, _, _ = rt.store.add_doc(safe_name, safe_name, f"file://{safe_name}", txt[:2_000_000])
+                indexed_sid = sid
+
+        rt.broadcast("workspace_changed", {"path": safe_name})
+        return {"path": safe_name, "size": len(payload), "indexed_sid": indexed_sid}
+
+    @app.get("/api/recovery")
+    async def list_recovery() -> dict[str, Any]:
+        return {
+            "backups": rt.policy.list_backups(),
+            "trash": rt.policy.list_trash(),
+        }
+
+    @app.post("/api/recovery/restore-backup")
+    async def restore_backup(body: RecoveryItemBody) -> dict[str, Any]:
+        try:
+            rel = rt.policy.restore_backup(body.name)
+        except FileNotFoundError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        except PermissionError as e:
+            raise HTTPException(status_code=403, detail=str(e))
+        rt.broadcast("workspace_changed", {"path": rel})
+        return {"restored": rel}
+
+    @app.post("/api/recovery/restore-trash")
+    async def restore_trash(body: RecoveryItemBody) -> dict[str, Any]:
+        try:
+            rel = rt.policy.restore_trash(body.name)
+        except FileNotFoundError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        except PermissionError as e:
+            raise HTTPException(status_code=403, detail=str(e))
+        rt.broadcast("workspace_changed", {"path": rel})
+        return {"restored": rel}
+
     @app.put("/api/board")
     async def update_board_direct(body: BoardBody) -> dict[str, Any]:
         board = rt.project.board_path
@@ -673,7 +747,7 @@ def create_app(config: Optional[MeridianConfig] = None) -> FastAPI:
                     ln = ln.lstrip("# ")
                 else:
                     pdf.set_font("Helvetica", size=10)
-                pdf.multi_cell(0, 6, ln.replace("**", "").encode("latin-1", "replace").decode("latin-1") or " ")
+                pdf.multi_cell(0, 6, sanitize_pdf_text(ln.replace("**", "")) or " ")
             out_path = base.with_suffix(".pdf")
             pdf.output(str(out_path))
         else:

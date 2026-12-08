@@ -39,6 +39,39 @@ class CompleteSignal:
     summary: str
 
 
+_PDF_TRANS = str.maketrans(
+    {
+        "—": "--",
+        "–": "-",
+        "“": '"',
+        "”": '"',
+        "‘": "'",
+        "’": "'",
+        "•": "*",
+        "·": "-",
+        "…": "...",
+        "≤": "<=",
+        "≥": ">=",
+        "±": "+/-",
+        "×": "x",
+        "÷": "/",
+        "°": " deg",
+        "α": "alpha",
+        "β": "beta",
+        "γ": "gamma",
+        "δ": "delta",
+        "μ": "u",
+        "→": "->",
+        "←": "<-",
+    }
+)
+
+
+def sanitize_pdf_text(text: str) -> str:
+    """Transliterate common Unicode punctuation and math symbols cleanly for Helvetica PDF output."""
+    return (text or "").translate(_PDF_TRANS).encode("latin-1", "replace").decode("latin-1")
+
+
 class _HTMLTextExtractor(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
@@ -332,11 +365,27 @@ class ToolContext:
         except UnicodeDecodeError:
             return "Error: file is not UTF-8 text."
         count = old.count(search_text)
+        if count == 0 and ("\r\n" in old or "\r\n" in search_text):
+            # Fallback match normalizing CRLF <-> LF while preserving original file line endings
+            eol = "\r\n" if "\r\n" in old else "\n"
+            norm_old = old.replace("\r\n", "\n")
+            norm_search = search_text.replace("\r\n", "\n")
+            norm_replace = replace_text.replace("\r\n", "\n")
+            norm_count = norm_old.count(norm_search)
+            if norm_count == 1:
+                new_norm = norm_old.replace(norm_search, norm_replace, 1)
+                new = new_norm.replace("\n", eol) if eol == "\r\n" else new_norm
+                count = 1
+            elif norm_count > 1:
+                return f"Error: search_text matched {norm_count} locations. Include more context."
+            else:
+                new = ""
+        else:
+            new = old.replace(search_text, replace_text, 1) if count == 1 else ""
         if count == 0:
             return "Error: search_text not found verbatim. Call read_file first."
         if count > 1:
             return f"Error: search_text matched {count} locations. Include more context."
-        new = old.replace(search_text, replace_text, 1)
         if new == old:
             return "No change."
         syntax_err = self.policy.validate_python_syntax(target, new)
@@ -469,6 +518,20 @@ class ToolContext:
         r = subprocess.run(["git", "diff"], cwd=str(self.project.workspace_dir), capture_output=True, text=True)
         out = (r.stdout + r.stderr).strip()
         return out[:8000] if out else "No unstaged diff."
+
+    def git_log(self, limit: int = 10) -> str:
+        """Show recent git commit history in the project workspace."""
+        ok, note = self.policy.request_approval("git_read", self.current_role, "Git log", str(self.project.workspace_dir))
+        if not ok:
+            return f"Denied: {note}"
+        n = max(1, min(int(limit), 30))
+        r = subprocess.run(
+            ["git", "log", f"-n{n}", "--oneline"],
+            cwd=str(self.project.workspace_dir),
+            capture_output=True,
+            text=True,
+        )
+        return (r.stdout + r.stderr).strip() or "No commits (or git not initialized)."
 
     # ------------------------------------------------------------------
     # Documents, Vision & Local RAG
@@ -943,7 +1006,7 @@ class ToolContext:
                     ln = ln.lstrip("# ")
                 else:
                     pdf.set_font("Helvetica", size=10)
-                pdf.multi_cell(0, 6, ln.replace("**", "").encode("latin-1", "replace").decode("latin-1") or " ")
+                pdf.multi_cell(0, 6, sanitize_pdf_text(ln.replace("**", "")) or " ")
             pdf.output(str(base.with_suffix(".pdf")))
             return f"Report saved: {rel}.pdf"
 
@@ -1028,6 +1091,7 @@ class ToolContext:
                     self.run_command,
                     self.git_status,
                     self.git_diff,
+                    self.git_log,
                     self.read_document,
                     self.library_search,
                     self.describe_image,
@@ -1047,6 +1111,7 @@ class ToolContext:
                     self.run_command,
                     self.git_status,
                     self.git_diff,
+                    self.git_log,
                     self.describe_image,
                     self.remember,
                     self.recall,

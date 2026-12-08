@@ -339,9 +339,13 @@ html, body {
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
-.hero-card-title { font-weight: 600; font-size: 12px; margin-bottom: 4px; color: #93c5fd; }
-.hero-card-desc { font-size: 12px; color: var(--text-dim); }
+.hero-card-title { font-weight: 600; font-size: 12px; color: #93c5fd; }
+.hero-card-desc { font-size: 12px; color: var(--text-dim); flex: 1; }
+.hero-try { align-self: flex-start; margin-top: 2px; }
 
 .turn-card {
   background: var(--bg-panel);

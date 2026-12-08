@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import tempfile
 import unittest
@@ -19,7 +20,7 @@ from meridian.policy import PolicyEngine, detect_network_primitives
 from meridian.projects import ProjectManager
 from meridian.server import create_app
 from meridian.storage import ProjectStore
-from meridian.tools import ToolContext
+from meridian.tools import ToolContext, sanitize_pdf_text
 
 
 class TestConfigAndProjects(unittest.TestCase):
@@ -132,10 +133,12 @@ class TestStorageAndEvidence(unittest.TestCase):
             try:
                 rid = store.create_run("Build demo", "engineering")
                 store.add_run_event(rid, "Director", "turn_start", {"round": 1})
-                store.finish_run(rid, "completed", 1, 0, 0, 0.4, "Done")
+                store.finish_run(rid, "completed", 1, 0, 0, 0.4, "Done", prompt_tokens=120, completion_tokens=45)
                 rated = store.rate_run(rid, 5, "Clean run")
                 self.assertEqual(rated["rating"], 5)
                 self.assertEqual(rated["rating_note"], "Clean run")
+                self.assertEqual(rated["prompt_tokens"], 120)
+                self.assertEqual(rated["completion_tokens"], 45)
                 self.assertEqual(len(store.get_run_events(rid)), 1)
                 with self.assertRaises(ValueError):
                     store.rate_run(rid, 9)
@@ -222,7 +225,7 @@ class _ScriptedLLM(LLMClient):
                     "function": {"name": "handoff_to", "arguments": json.dumps({"role": "Engineer", "instruction": "Create calc.py and verify it."})},
                 },
             ]
-            return LLMResponse(content="Plan ready.", tool_calls=tcs, raw_message={"role": "assistant", "content": "Plan ready.", "tool_calls": tcs})
+            return LLMResponse(content="Plan ready.", tool_calls=tcs, raw_message={"role": "assistant", "content": "Plan ready.", "tool_calls": tcs}, prompt_tokens=50, completion_tokens=20)
 
         if self.step == 2:
             tcs = [
@@ -237,7 +240,7 @@ class _ScriptedLLM(LLMClient):
                     "function": {"name": "handoff_to", "arguments": json.dumps({"role": "Reviewer", "instruction": "Review calc.py"})},
                 },
             ]
-            return LLMResponse(content="Implemented calc.py.", tool_calls=tcs, raw_message={"role": "assistant", "content": "Implemented calc.py.", "tool_calls": tcs})
+            return LLMResponse(content="Implemented calc.py.", tool_calls=tcs, raw_message={"role": "assistant", "content": "Implemented calc.py.", "tool_calls": tcs}, prompt_tokens=70, completion_tokens=30)
 
         tcs = [
             {
@@ -246,7 +249,7 @@ class _ScriptedLLM(LLMClient):
                 "function": {"name": "complete_task", "arguments": json.dumps({"summary": "calc.py implemented and verified."})},
             }
         ]
-        return LLMResponse(content="Verified.", tool_calls=tcs, raw_message={"role": "assistant", "content": "Verified.", "tool_calls": tcs})
+        return LLMResponse(content="Verified.", tool_calls=tcs, raw_message={"role": "assistant", "content": "Verified.", "tool_calls": tcs}, prompt_tokens=40, completion_tokens=15)
 
 
 class TestOrchestratorAndAPI(unittest.TestCase):
@@ -262,6 +265,8 @@ class TestOrchestratorAndAPI(unittest.TestCase):
                 result = orch.run("Build calc.py")
                 self.assertEqual(result["status"], "completed")
                 self.assertEqual(result["rounds"], 3)
+                self.assertEqual(result["prompt_tokens"], 160)
+                self.assertEqual(result["completion_tokens"], 65)
                 self.assertTrue((proj.workspace_dir / "board.md").is_file())
                 self.assertTrue((proj.workspace_dir / "calc.py").is_file())
                 runs = store.list_runs()
@@ -309,13 +314,33 @@ class TestOrchestratorAndAPI(unittest.TestCase):
                 trav = client.get("/api/files/content", params={"path": "../project.json"})
                 self.assertEqual(trav.status_code, 404)
 
+                # File upload with auto-indexing
+                raw_b64 = base64.b64encode(b"Bioacoustic cochlear scaling note.\n").decode("ascii")
+                up = client.post(
+                    "/api/files/upload",
+                    json={"filename": "../notes.txt", "content_base64": raw_b64, "auto_index": True},
+                )
+                self.assertEqual(up.status_code, 200)
+                self.assertEqual(up.json()["path"], "notes.txt")
+                self.assertIsNotNone(up.json()["indexed_sid"])
+
+                # Backup & recovery API after overwriting board.md
+                b2 = client.put("/api/board", json={"content": "# Plan v2\n"})
+                self.assertEqual(b2.status_code, 200)
+                rec = client.get("/api/recovery").json()
+                self.assertGreaterEqual(len(rec["backups"]), 1)
+                restored = client.post("/api/recovery/restore-backup", json={"name": rec["backups"][0]["name"]})
+                self.assertEqual(restored.status_code, 200)
+                self.assertEqual(restored.json()["restored"], "board.md")
+                self.assertIn("Init", client.get("/api/files/content", params={"path": "board.md"}).json()["content"])
+
                 # Library, facts, lessons, report export
                 lib = client.post("/api/library/add", json={"title": "Note", "text": "Archosaur cochlear duct scaling"})
                 self.assertEqual(lib.status_code, 200)
                 sid = lib.json()["sid"]
                 srch = client.post("/api/library/search", json={"query": "cochlear", "top_k": 5})
                 self.assertEqual(srch.status_code, 200)
-                self.assertEqual(len(srch.json()["results"]), 1)
+                self.assertEqual(len(srch.json()["results"]), 2)
                 self.assertEqual(client.get(f"/api/library/{sid}").status_code, 200)
 
                 fact = client.post("/api/facts", json={"text": "Use FTS5", "kind": "decision"})
@@ -374,6 +399,22 @@ class TestOrchestratorAndAPI(unittest.TestCase):
                 self.assertIn("delete", gated_categories)
                 self.assertFalse((proj.workspace_dir / "mod.py").exists())
                 self.assertTrue(list(proj.trash_dir.glob("*_mod.py")))
+
+                # Trash recovery & backup rollback
+                trash_items = policy.list_trash()
+                self.assertEqual(len(trash_items), 1)
+                self.assertEqual(policy.restore_trash(trash_items[0]["name"]), "mod.py")
+                self.assertTrue((proj.workspace_dir / "mod.py").is_file())
+                self.assertEqual((proj.workspace_dir / "mod.py").read_text(encoding="utf-8"), "VAL = 2\n")
+
+                # CRLF-resilient editing & git_log & PDF sanitization
+                crlf_path = proj.workspace_dir / "win_crlf.py"
+                crlf_path.write_bytes(b"A = 1\r\nB = 2\r\n")
+                crlf_res = tools.edit_file("win_crlf.py", "A = 1\nB = 2", "A = 10\nB = 20")
+                self.assertIn("Edited win_crlf.py", crlf_res)
+                self.assertEqual(crlf_path.read_bytes(), b"A = 10\r\nB = 20\r\n")
+                self.assertIn("git", tools.git_log(5).lower())
+                self.assertEqual(sanitize_pdf_text("α ≤ β — 5 μm"), "alpha <= beta -- 5 um")
             finally:
                 store.close()
 

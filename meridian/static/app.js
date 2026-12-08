@@ -8,12 +8,15 @@ const els = {
   wsIndicator: document.getElementById("wsIndicator"),
   statusBadge: document.getElementById("statusBadge"),
   roundBadge: document.getElementById("roundBadge"),
+  tokenBadge: document.getElementById("tokenBadge"),
   btnPause: document.getElementById("btnPause"),
   btnStepNext: document.getElementById("btnStepNext"),
   btnStop: document.getElementById("btnStop"),
   btnSettings: document.getElementById("btnSettings"),
   btnHealth: document.getElementById("btnHealth"),
   btnNewProject: document.getElementById("btnNewProject"),
+  btnUploadFile: document.getElementById("btnUploadFile"),
+  fileUploadInput: document.getElementById("fileUploadInput"),
   btnIndexWorkspace: document.getElementById("btnIndexWorkspace"),
   btnRefreshFiles: document.getElementById("btnRefreshFiles"),
   btnClearStream: document.getElementById("btnClearStream"),
@@ -67,6 +70,8 @@ const els = {
   runsList: document.getElementById("runsList"),
   auditCategoryFilter: document.getElementById("auditCategoryFilter"),
   auditList: document.getElementById("auditList"),
+  btnRefreshRecovery: document.getElementById("btnRefreshRecovery"),
+  recoveryList: document.getElementById("recoveryList"),
   projectModal: document.getElementById("projectModal"),
   projectModalForm: document.getElementById("projectModalForm"),
   closeProjectModal: document.getElementById("closeProjectModal"),
@@ -82,6 +87,21 @@ const els = {
   sourceModalMeta: document.getElementById("sourceModalMeta"),
   sourceModalBody: document.getElementById("sourceModalBody"),
   closeSourceModal: document.getElementById("closeSourceModal"),
+  entryModal: document.getElementById("entryModal"),
+  entryModalForm: document.getElementById("entryModalForm"),
+  entryModalTitle: document.getElementById("entryModalTitle"),
+  closeEntryModal: document.getElementById("closeEntryModal"),
+  entryFieldPrimary: document.getElementById("entryFieldPrimary"),
+  entryPrimaryLabel: document.getElementById("entryPrimaryLabel"),
+  entryPrimaryInput: document.getElementById("entryPrimaryInput"),
+  entryFieldSelect: document.getElementById("entryFieldSelect"),
+  entrySelectLabel: document.getElementById("entrySelectLabel"),
+  entrySelectInput: document.getElementById("entrySelectInput"),
+  entryFieldSecondary: document.getElementById("entryFieldSecondary"),
+  entrySecondaryLabel: document.getElementById("entrySecondaryLabel"),
+  entrySecondaryInput: document.getElementById("entrySecondaryInput"),
+  entryBodyLabel: document.getElementById("entryBodyLabel"),
+  entryBodyInput: document.getElementById("entryBodyInput"),
   toastStack: document.getElementById("toastStack"),
 };
 
@@ -96,6 +116,8 @@ let pendingQueue = [];
 let activeTurnBody = null;
 let activeTurnCard = null;
 let activeTurnRawText = "";
+let hydratedRunId = null;
+let entryMode = "source";
 let ws = null;
 
 async function api(path, opts = {}) {
@@ -196,6 +218,17 @@ function hideEmptyHero() {
   if (els.emptyHero) els.emptyHero.classList.add("hidden");
 }
 
+function clearTimeline() {
+  els.timeline.innerHTML = "";
+  activeTurnBody = null;
+  activeTurnCard = null;
+  activeTurnRawText = "";
+  if (els.emptyHero) {
+    els.timeline.appendChild(els.emptyHero);
+    els.emptyHero.classList.remove("hidden");
+  }
+}
+
 function addSystemLine(text, kind = "") {
   hideEmptyHero();
   const div = document.createElement("div");
@@ -268,6 +301,13 @@ function renderState(s) {
 
   els.statusBadge.textContent = s.status || "Idle";
   els.roundBadge.textContent = `${s.round ?? 0}/${s.max_rounds ?? 24}`;
+  const totalTok = (s.prompt_tokens || 0) + (s.completion_tokens || 0);
+  if (totalTok > 0) {
+    els.tokenBadge.textContent = `${totalTok.toLocaleString()} tok`;
+    els.tokenBadge.classList.remove("hidden");
+  } else {
+    els.tokenBadge.classList.add("hidden");
+  }
   els.btnPause.disabled = !s.running;
   els.btnPause.textContent = s.paused ? "Resume" : "Pause";
   els.btnStepNext.disabled = !s.running;
@@ -667,10 +707,11 @@ async function refreshAudit() {
     const stars = [1, 2, 3, 4, 5]
       .map((n) => `<button class="star-btn ${(r.rating || 0) >= n ? "lit" : ""}" data-star="${n}" title="Rate ${n}/5">★</button>`)
       .join("");
+    const runTok = (r.prompt_tokens || 0) + (r.completion_tokens || 0);
     card.innerHTML = `
       <div class="info-card-head">
         <strong>#${r.id} <span class="badge badge-${escapeHtml(r.status)}">${escapeHtml(r.status)}</span></strong>
-        <span>${r.rounds}r / ${r.duration_sec}s</span>
+        <span>${r.rounds}r / ${r.duration_sec}s${runTok ? ` · ${runTok.toLocaleString()} tok` : ""}</span>
       </div>
       <div>${escapeHtml(r.objective.slice(0, 120))}</div>
       <div class="card-actions">
@@ -707,6 +748,43 @@ async function refreshAudit() {
     </div>`
       )
       .join("") || `<div class="muted">No audit events.</div>`;
+  refreshRecovery();
+}
+
+async function refreshRecovery() {
+  try {
+    const rec = await api("/api/recovery");
+    const items = [
+      ...(rec.backups || []).map((b) => ({ ...b, kind: "backup" })),
+      ...(rec.trash || []).map((t) => ({ ...t, kind: "trash" })),
+    ];
+    els.recoveryList.innerHTML = "";
+    for (const item of items) {
+      const card = document.createElement("div");
+      card.className = "info-card";
+      card.innerHTML = `
+        <div class="info-card-head">
+          <strong>[${item.kind}] ${escapeHtml(item.rel_path)}</strong>
+          <span>${formatSize(item.size)}</span>
+        </div>
+        <div class="card-actions">
+          <span class="muted">${escapeHtml(item.name)}</span>
+          <button class="btn-xs" style="margin-left:auto;">Restore</button>
+        </div>
+      `;
+      card.querySelector("button").onclick = async () => {
+        const ep = item.kind === "backup" ? "/api/recovery/restore-backup" : "/api/recovery/restore-trash";
+        const res = await api(ep, { method: "POST", body: JSON.stringify({ name: item.name }) });
+        showToast(`Restored ${res.restored}`, "ok");
+        refreshFiles();
+        refreshRecovery();
+      };
+      els.recoveryList.appendChild(card);
+    }
+    if (!items.length) {
+      els.recoveryList.innerHTML = `<div class="muted">No backups or trashed files.</div>`;
+    }
+  } catch (_) {}
 }
 
 function connectWS() {
@@ -820,7 +898,7 @@ els.projectSelect.onchange = async () => {
       body: JSON.stringify({ slug: els.projectSelect.value }),
     });
     renderState(s);
-    els.timeline.innerHTML = "";
+    clearTimeline();
     refreshFiles();
     refreshEvidence();
     refreshAudit();
@@ -847,13 +925,55 @@ els.btnPause.onclick = () => api("/api/run/pause", { method: "POST" }).then(refr
 els.btnStepNext.onclick = () => api("/api/run/step", { method: "POST" });
 els.btnStop.onclick = () => api("/api/run/stop", { method: "POST" }).then(refreshState);
 els.btnRefreshFiles.onclick = refreshFiles;
-els.btnClearStream.onclick = () => {
-  els.timeline.innerHTML = "";
-  if (els.emptyHero) {
-    els.timeline.appendChild(els.emptyHero);
-    els.emptyHero.classList.remove("hidden");
+els.btnClearStream.onclick = clearTimeline;
+
+els.btnUploadFile.onclick = () => els.fileUploadInput.click();
+els.fileUploadInput.onchange = async () => {
+  const files = Array.from(els.fileUploadInput.files || []);
+  els.fileUploadInput.value = "";
+  if (!files.length) return;
+  for (const file of files) {
+    try {
+      const b64 = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const res = String(reader.result || "");
+          resolve(res.includes(",") ? res.split(",", 2)[1] : res);
+        };
+        reader.onerror = () => reject(new Error(`Failed to read ${file.name}`));
+        reader.readAsDataURL(file);
+      });
+      const out = await api("/api/files/upload", {
+        method: "POST",
+        body: JSON.stringify({
+          filename: file.name,
+          content_base64: b64,
+          auto_index: state?.project?.mode === "research",
+        }),
+      });
+      showToast(
+        out.indexed_sid ? `Uploaded & indexed ${out.path} as S${out.indexed_sid}` : `Uploaded ${out.path}`,
+        "ok"
+      );
+    } catch (err) {
+      showToast(err.message, "error");
+    }
   }
+  refreshFiles();
+  refreshEvidence();
+  refreshState();
 };
+
+document.querySelectorAll(".hero-try").forEach((btn) => {
+  btn.onclick = async () => {
+    const mode = btn.dataset.mode;
+    if (mode && state?.project?.mode !== mode) {
+      renderState(await api("/api/settings", { method: "POST", body: JSON.stringify({ mode }) }));
+    }
+    els.objectiveInput.value = btn.dataset.prompt || "";
+    els.objectiveInput.focus();
+  };
+});
 
 els.btnIndexWorkspace.onclick = async () => {
   try {
@@ -940,16 +1060,95 @@ els.libSearchForm.onsubmit = async (e) => {
   });
 };
 
-els.btnAddSource.onclick = async () => {
-  const title = prompt("Source title:");
-  if (!title) return;
-  const text = prompt("Paste source text:");
-  if (!text) return;
-  await api("/api/library/add", { method: "POST", body: JSON.stringify({ title, text }) });
-  refreshEvidence();
-  refreshState();
-  showToast("Added source to project library.", "ok");
+function openEntryModal(mode) {
+  entryMode = mode;
+  els.entryModalForm.reset();
+  if (mode === "source") {
+    els.entryModalTitle.textContent = "Add Text Source to Project Library";
+    els.entryFieldPrimary.classList.remove("hidden");
+    els.entryPrimaryLabel.textContent = "Title";
+    els.entryPrimaryInput.placeholder = "e.g. Gleich et al. (2005) Notes";
+    els.entryFieldSelect.classList.add("hidden");
+    els.entryFieldSecondary.classList.remove("hidden");
+    els.entrySecondaryLabel.textContent = "Source URL (optional)";
+    els.entrySecondaryInput.placeholder = "https://...";
+    els.entryBodyLabel.textContent = "Source Text";
+  } else if (mode === "fact") {
+    els.entryModalTitle.textContent = "Add Project Memory";
+    els.entryFieldPrimary.classList.add("hidden");
+    els.entryFieldSelect.classList.remove("hidden");
+    els.entrySelectLabel.textContent = "Kind";
+    els.entrySelectInput.innerHTML = `
+      <option value="decision">decision</option>
+      <option value="fact">fact</option>
+      <option value="note">note</option>
+      <option value="gotcha">gotcha</option>
+    `;
+    els.entryFieldSecondary.classList.remove("hidden");
+    els.entrySecondaryLabel.textContent = "Tags (optional)";
+    els.entrySecondaryInput.placeholder = "architecture, api";
+    els.entryBodyLabel.textContent = "Memory Content";
+  } else {
+    els.entryModalTitle.textContent = "Add Operational Lesson";
+    els.entryFieldPrimary.classList.add("hidden");
+    els.entryFieldSelect.classList.remove("hidden");
+    els.entrySelectLabel.textContent = "Target Role";
+    els.entrySelectInput.innerHTML = `
+      <option value="Engineer">Engineer</option>
+      <option value="Reviewer">Reviewer</option>
+      <option value="Director">Director</option>
+    `;
+    els.entryFieldSecondary.classList.add("hidden");
+    els.entryBodyLabel.textContent = "Operational Rule / Lesson";
+  }
+  els.entryModal.showModal();
+}
+
+els.closeEntryModal.onclick = () => els.entryModal.close();
+els.entryModalForm.onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    const bodyText = els.entryBodyInput.value.trim();
+    if (!bodyText) return;
+    if (entryMode === "source") {
+      await api("/api/library/add", {
+        method: "POST",
+        body: JSON.stringify({
+          title: els.entryPrimaryInput.value.trim(),
+          url: els.entrySecondaryInput.value.trim(),
+          text: bodyText,
+        }),
+      });
+      showToast("Added source to project library.", "ok");
+    } else if (entryMode === "fact") {
+      await api("/api/facts", {
+        method: "POST",
+        body: JSON.stringify({
+          kind: els.entrySelectInput.value,
+          tags: els.entrySecondaryInput.value.trim(),
+          text: bodyText,
+        }),
+      });
+      showToast("Saved project memory.", "ok");
+    } else {
+      await api("/api/lessons", {
+        method: "POST",
+        body: JSON.stringify({
+          role: els.entrySelectInput.value,
+          text: bodyText,
+        }),
+      });
+      showToast("Saved operational lesson.", "ok");
+    }
+    els.entryModal.close();
+    refreshEvidence();
+    refreshState();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
 };
+
+els.btnAddSource.onclick = () => openEntryModal("source");
 
 els.exportReportForm.onsubmit = async (e) => {
   e.preventDefault();
@@ -965,28 +1164,11 @@ els.exportReportForm.onsubmit = async (e) => {
   }
 };
 
-els.btnAddFact.onclick = async () => {
-  const text = prompt("Memory note or architectural decision:");
-  if (!text) return;
-  await api("/api/facts", { method: "POST", body: JSON.stringify({ text, kind: "decision" }) });
-  refreshEvidence();
-  refreshState();
-};
-
-els.btnAddLesson.onclick = async () => {
-  const role = prompt("Role (Director, Engineer, or Reviewer):", "Engineer");
-  if (!role) return;
-  const text = prompt("Operational lesson:");
-  if (!text) return;
-  try {
-    await api("/api/lessons", { method: "POST", body: JSON.stringify({ role, text }) });
-    refreshEvidence();
-  } catch (err) {
-    showToast(err.message, "error");
-  }
-};
+els.btnAddFact.onclick = () => openEntryModal("fact");
+els.btnAddLesson.onclick = () => openEntryModal("lesson");
 
 els.auditCategoryFilter.onchange = refreshAudit;
+els.btnRefreshRecovery.onclick = refreshRecovery;
 
 // Modals
 els.btnNewProject.onclick = () => {
@@ -1084,6 +1266,10 @@ els.closeSourceModal.onclick = () => els.sourceModal.close();
 
 // Boot
 await refreshState();
+if (state?.running && state?.current_run_id && hydratedRunId !== state.current_run_id) {
+  hydratedRunId = state.current_run_id;
+  await replayRun(state.current_run_id);
+}
 await refreshFiles();
 await refreshEvidence();
 await refreshAudit();

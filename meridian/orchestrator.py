@@ -104,6 +104,8 @@ class Orchestrator:
         self.current_run_id: Optional[int] = None
         self.current_role = "Director"
         self.round_count = 0
+        self.prompt_tokens = 0
+        self.completion_tokens = 0
         self.status_text = "Idle"
 
     def _emit(self, event_type: str, payload: dict[str, Any]) -> None:
@@ -221,6 +223,8 @@ class Orchestrator:
         self.policy.reset_run_counters()
         self.tools.consecutive_cmd_failures = 0
         self.round_count = 0
+        self.prompt_tokens = 0
+        self.completion_tokens = 0
         self.current_role = start_role if start_role in ("Director", "Engineer", "Reviewer") else "Director"
 
         t0 = time.time()
@@ -292,6 +296,9 @@ class Orchestrator:
                         turn_hops = max(0, turn_hops - 1)
                         continue
 
+                    if resp.prompt_tokens or resp.completion_tokens:
+                        self.prompt_tokens += resp.prompt_tokens
+                        self.completion_tokens += resp.completion_tokens
                     if resp.reasoning:
                         self._emit("thinking", {"text": resp.reasoning[:4000]})
                     if resp.content:
@@ -392,6 +399,8 @@ class Orchestrator:
                 net_requests=self.policy.net_used,
                 duration_sec=duration,
                 summary=final_summary,
+                prompt_tokens=self.prompt_tokens,
+                completion_tokens=self.completion_tokens,
             )
             self._emit(
                 "run_finished",
@@ -400,6 +409,8 @@ class Orchestrator:
                     "status": final_status,
                     "rounds": self.round_count,
                     "duration_sec": round(duration, 2),
+                    "prompt_tokens": self.prompt_tokens,
+                    "completion_tokens": self.completion_tokens,
                     "summary": final_summary,
                 },
             )
@@ -409,5 +420,7 @@ class Orchestrator:
             "run_id": run_id,
             "status": final_status,
             "rounds": self.round_count,
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
             "summary": final_summary,
         }

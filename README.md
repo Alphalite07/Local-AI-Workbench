@@ -25,7 +25,7 @@
   - Enforces **verbatim quote matching** against indexed sources and **2+ independent domains** before a finding can be marked `verified`.
   - Exports structured reports directly to Markdown (`.md`), Word (`.docx`), and PDF (`.pdf`).
 - **Real-Time 3-Pane Web Workstation & Rich CLI**
-  - Live WebSocket token/tool streaming, pause/resume/step/stop controls, live user interjection, direct `board.md` editing, full run replay & 5-star rating, model/provider settings UI, and zero external CDN dependencies.
+  - Live WebSocket token/tool streaming, pause/resume/step/stop controls, live user interjection, direct `board.md` editing, workspace file upload, backup/trash rollback recovery, full run replay & 5-star rating, session token telemetry, model/provider settings UI, and zero external CDN dependencies.
 
 ---
 

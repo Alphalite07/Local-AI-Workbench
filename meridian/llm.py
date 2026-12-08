@@ -140,6 +140,8 @@ class LLMResponse:
     reasoning: str = ""
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     raw_message: dict[str, Any] = field(default_factory=dict)
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
 
 
 class LLMClient:
@@ -234,6 +236,7 @@ class LLMClient:
             clean_content = THINK_RE.sub("", raw_content)
             clean_content = re.sub(r"<think>.*\Z", "", clean_content, flags=re.S).strip()
             tcs = msg.get("tool_calls") or []
+            usage = data.get("usage") or {}
             return LLMResponse(
                 content=clean_content,
                 reasoning=reasoning,
@@ -243,12 +246,16 @@ class LLMClient:
                     "content": clean_content,
                     **({"tool_calls": tcs} if tcs else {}),
                 },
+                prompt_tokens=int(usage.get("prompt_tokens") or 0),
+                completion_tokens=int(usage.get("completion_tokens") or 0),
             )
 
         # Streaming SSE path
         content_parts: list[str] = []
         reasoning_parts: list[str] = []
         tc_map: dict[int, dict[str, Any]] = {}
+        stream_prompt_tok = 0
+        stream_comp_tok = 0
         with httpx.Client(timeout=300.0, trust_env=_trust_env_for(url)) as client:
             with client.stream("POST", url, headers=headers, json=payload) as resp:
                 resp.raise_for_status()
@@ -264,6 +271,9 @@ class LLMClient:
                         chunk = json.loads(chunk_str)
                     except Exception:
                         continue
+                    if isinstance(chunk.get("usage"), dict):
+                        stream_prompt_tok = int(chunk["usage"].get("prompt_tokens") or stream_prompt_tok)
+                        stream_comp_tok = int(chunk["usage"].get("completion_tokens") or stream_comp_tok)
                     choices = chunk.get("choices") or []
                     if not choices:
                         continue
@@ -310,6 +320,8 @@ class LLMClient:
                 "content": clean_content,
                 **({"tool_calls": tcs} if tcs else {}),
             },
+            prompt_tokens=stream_prompt_tok,
+            completion_tokens=stream_comp_tok,
         )
 
     def describe_image(self, image_bytes: bytes, question: str) -> str:

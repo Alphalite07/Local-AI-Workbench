@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import difflib
+import json
 import os
 import re
 import shutil
@@ -301,13 +302,93 @@ class PolicyEngine:
             stamp += 1
             dest = self.project.backups_dir / f"{safe_rel}.{stamp}.bak"
         shutil.copy2(path, dest)
+        self._record_recovery_index(self.project.backups_dir, dest.name, rel)
         return dest.name
 
     def trash_file(self, path: Path) -> Path:
         self.project.trash_dir.mkdir(parents=True, exist_ok=True)
-        dest = self.project.trash_dir / f"{int(time.time())}_{path.name}"
+        try:
+            rel = path.relative_to(self.project.workspace_dir).as_posix()
+        except ValueError:
+            rel = path.name
+        dest = self.project.trash_dir / f"{int(time.time() * 1000)}_{path.name}"
+        while dest.exists():
+            dest = self.project.trash_dir / f"{int(time.time() * 1000) + 1}_{path.name}"
         shutil.move(str(path), str(dest))
+        self._record_recovery_index(self.project.trash_dir, dest.name, rel)
         return dest
+
+    def _record_recovery_index(self, folder: Path, key: str, rel_path: str) -> None:
+        idx_file = folder / "index.json"
+        try:
+            data = json.loads(idx_file.read_text(encoding="utf-8")) if idx_file.is_file() else {}
+        except Exception:
+            data = {}
+        data[key] = rel_path.replace("\\", "/")
+        idx_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    def _read_recovery_index(self, folder: Path) -> dict[str, str]:
+        idx_file = folder / "index.json"
+        if not idx_file.is_file():
+            return {}
+        try:
+            return json.loads(idx_file.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+
+    def list_backups(self, limit: int = 40) -> list[dict]:
+        bdir = self.project.backups_dir
+        if not bdir.is_dir():
+            return []
+        idx = self._read_recovery_index(bdir)
+        files = sorted((p for p in bdir.iterdir() if p.is_file() and p.name.endswith(".bak")), key=lambda p: p.stat().st_mtime, reverse=True)
+        out = []
+        for p in files[:limit]:
+            rel = idx.get(p.name) or re.sub(r"\.\d+\.bak$", "", p.name).replace("__", "/")
+            out.append({"name": p.name, "rel_path": rel, "size": p.stat().st_size, "mtime": int(p.stat().st_mtime)})
+        return out
+
+    def restore_backup(self, name: str) -> str:
+        bdir = self.project.backups_dir
+        src = (bdir / Path(name).name).resolve()
+        if not src.is_file() or os.path.commonpath([str(src), str(bdir.resolve())]) != str(bdir.resolve()):
+            raise FileNotFoundError(f"Backup '{name}' not found.")
+        idx = self._read_recovery_index(bdir)
+        rel = idx.get(src.name) or re.sub(r"\.\d+\.bak$", "", src.name).replace("__", "/")
+        target = self.resolve_path(rel, "Human", write=True)
+        if target.is_file():
+            self.backup_file(target)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, target)
+        self.store.log_audit("Human", "restore", rel, "ok", f"from={src.name}")
+        return rel
+
+    def list_trash(self, limit: int = 40) -> list[dict]:
+        tdir = self.project.trash_dir
+        if not tdir.is_dir():
+            return []
+        idx = self._read_recovery_index(tdir)
+        files = sorted((p for p in tdir.iterdir() if p.is_file() and p.name != "index.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+        out = []
+        for p in files[:limit]:
+            rel = idx.get(p.name) or re.sub(r"^\d+_", "", p.name)
+            out.append({"name": p.name, "rel_path": rel, "size": p.stat().st_size, "mtime": int(p.stat().st_mtime)})
+        return out
+
+    def restore_trash(self, name: str) -> str:
+        tdir = self.project.trash_dir
+        src = (tdir / Path(name).name).resolve()
+        if not src.is_file() or os.path.commonpath([str(src), str(tdir.resolve())]) != str(tdir.resolve()):
+            raise FileNotFoundError(f"Trashed item '{name}' not found.")
+        idx = self._read_recovery_index(tdir)
+        rel = idx.get(src.name) or re.sub(r"^\d+_", "", src.name)
+        target = self.resolve_path(rel, "Human", write=True)
+        if target.is_file():
+            self.backup_file(target)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(src), str(target))
+        self.store.log_audit("Human", "restore_trash", rel, "ok", f"from={src.name}")
+        return rel
 
     @staticmethod
     def validate_python_syntax(path: Path, content: str) -> Optional[str]:
