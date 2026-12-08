@@ -5,8 +5,8 @@ Thank you for your interest in contributing to **Meridian Workstation**!
 ## Development Setup
 
 ```bash
-git clone <your-repo-url>
-cd meridian-workstation
+git clone https://github.com/Alphalite07/Local-AI-Workbench.git
+cd Local-AI-Workbench
 python -m venv .venv
 # Windows: .\.venv\Scripts\Activate.ps1
 # POSIX:   source .venv/bin/activate
