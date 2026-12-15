@@ -1,8 +1,11 @@
 # Meridian Workstation
 
 [![CI](https://github.com/Alphalite07/Local-AI-Workbench/actions/workflows/ci.yml/badge.svg)](https://github.com/Alphalite07/Local-AI-Workbench/actions/workflows/ci.yml)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-0ea5e9.svg)](https://alphalite07.github.io/Local-AI-Workbench/)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
+> **Try it in your browser:** [**Interactive Live Demo**](https://alphalite07.github.io/Local-AI-Workbench/) · [**Changelog**](CHANGELOG.md) · [**Releases**](https://github.com/Alphalite07/Local-AI-Workbench/releases)
 
 **Meridian** is a local-first, human-gated multi-agent workstation for software engineering and scholarly research. It coordinates three specialized roles—**Director**, **Engineer**, and **Reviewer**—inside isolated project workspaces backed by SQLite FTS5 + vector hybrid RAG, verbatim evidence verification, diff-previewed approval gates, and a real-time FastAPI + WebSocket web UI.
 

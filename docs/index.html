@@ -1,0 +1,600 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Meridian Workstation — Interactive Live Demo</title>
+  <style>
+    :root {
+      --bg-canvas: #090d12;
+      --bg-panel: #10151d;
+      --bg-elevated: #161d28;
+      --bg-input: #0b1016;
+      --border: #202938;
+      --border-strong: #313e54;
+      --text: #e6edf3;
+      --text-dim: #9fb0c7;
+      --text-muted: #6c7c93;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --accent-soft: rgba(59, 130, 246, 0.14);
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --role-director: #eab308;
+      --role-engineer: #60a5fa;
+      --role-reviewer: #2dd4bf;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, "Courier New", monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; height: 100%;
+      background: var(--bg-canvas); color: var(--text);
+      font-family: var(--font-sans); font-size: 13px; line-height: 1.5;
+      overflow: hidden;
+    }
+    .demo-banner {
+      height: 32px;
+      background: linear-gradient(90deg, rgba(59, 130, 246, 0.18), rgba(20, 184, 166, 0.15));
+      border-bottom: 1px solid rgba(59, 130, 246, 0.35);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 14px; font-size: 11.5px; color: #bfdbfe;
+    }
+    .demo-banner a { color: #93c5fd; text-decoration: none; font-weight: 500; }
+    .demo-banner a:hover { text-decoration: underline; }
+    .topbar {
+      height: 46px; background: var(--bg-panel); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; padding: 0 12px; gap: 10px;
+    }
+    .topbar-left, .topbar-center, .topbar-right { display: flex; align-items: center; gap: 8px; }
+    .brand { display: flex; align-items: center; gap: 7px; font-weight: 600; }
+    .brand-mark {
+      width: 24px; height: 24px; border-radius: 6px;
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.28), rgba(20, 184, 166, 0.2));
+      border: 1px solid rgba(59, 130, 246, 0.45);
+      display: inline-flex; align-items: center; justify-content: center; color: #93c5fd;
+    }
+    .version-tag {
+      font-family: var(--font-mono); font-size: 10px; color: var(--text-muted);
+      border: 1px solid var(--border); padding: 1px 5px; border-radius: 4px;
+    }
+    .divider { width: 1px; height: 20px; background: var(--border); }
+    .field-inline { display: inline-flex; align-items: center; gap: 6px; }
+    .field-label { color: var(--text-muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+    .select, .input {
+      background: var(--bg-input); color: var(--text); border: 1px solid var(--border);
+      border-radius: 5px; padding: 4px 8px; font-size: 12px; font-family: inherit;
+    }
+    .btn {
+      border: 1px solid var(--border); background: var(--bg-elevated); color: var(--text);
+      border-radius: 5px; padding: 5px 10px; font-size: 12px; cursor: pointer;
+    }
+    .btn:hover:not(:disabled) { border-color: var(--border-strong); background: #1c2534; }
+    .btn:disabled { opacity: 0.42; cursor: not-allowed; }
+    .btn-ghost { background: transparent; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 500; }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+    .btn-danger { background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.45); color: #fca5a5; }
+    .btn-xs {
+      border: 1px solid var(--border); background: transparent; color: var(--text-dim);
+      border-radius: 4px; padding: 2px 8px; font-size: 11px; cursor: pointer;
+    }
+    .btn-xs:hover { color: var(--text); border-color: var(--border-strong); background: var(--bg-elevated); }
+    .pill {
+      border: 1px solid var(--border); background: var(--bg-input); color: var(--text-dim);
+      border-radius: 999px; padding: 3px 10px; font-size: 11px; font-family: var(--font-mono); cursor: pointer;
+    }
+    .pill-offline.on { border-color: rgba(239, 68, 68, 0.45); color: #fca5a5; }
+    .pill-offline.off { border-color: rgba(34, 197, 94, 0.45); color: #86efac; }
+    .ws-indicator {
+      display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px;
+      background: var(--bg-input); border: 1px solid var(--border); border-radius: 5px;
+      font-family: var(--font-mono); font-size: 11px; color: var(--text-dim);
+    }
+    .ws-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 6px rgba(34, 197, 94, 0.6); }
+    .round-badge {
+      font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);
+      padding: 3px 7px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-input);
+    }
+    .layout { display: grid; grid-template-columns: 240px 1fr 390px; height: calc(100vh - 78px); }
+    .rail-left, .rail-right { background: var(--bg-panel); display: flex; flex-direction: column; min-height: 0; }
+    .rail-left { border-right: 1px solid var(--border); }
+    .rail-right { border-left: 1px solid var(--border); }
+    .pane-header {
+      display: flex; align-items: center; justify-content: space-between; padding: 9px 12px;
+      border-bottom: 1px solid var(--border); font-weight: 600; font-size: 11.5px;
+      text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim);
+    }
+    .subpath {
+      padding: 6px 12px; font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);
+      border-bottom: 1px solid var(--border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .file-tree { flex: 1; overflow-y: auto; padding: 4px 0; }
+    .file-item {
+      display: flex; justify-content: space-between; align-items: center; padding: 5px 12px;
+      cursor: pointer; font-family: var(--font-mono); font-size: 11.5px; color: var(--text-dim);
+    }
+    .file-item:hover { background: var(--bg-elevated); color: var(--text); }
+    .file-item.selected { background: var(--accent-soft); color: #93c5fd; }
+    .stats-bar {
+      padding: 8px 12px; border-top: 1px solid var(--border); font-family: var(--font-mono);
+      font-size: 11px; color: var(--text-muted); display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+    }
+    .stage { display: flex; flex-direction: column; min-height: 0; background: var(--bg-canvas); }
+    .stage-header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 8px 16px; border-bottom: 1px solid var(--border); font-size: 12px;
+    }
+    .timeline { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .empty-hero {
+      margin: auto; max-width: 620px; background: var(--bg-panel);
+      border: 1px solid var(--border); border-radius: 8px; padding: 22px;
+    }
+    .hero-title { font-size: 16px; font-weight: 600; margin-bottom: 6px; }
+    .hero-sub { color: var(--text-dim); margin: 0 0 16px; }
+    .hero-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .hero-card {
+      background: var(--bg-input); border: 1px solid var(--border); border-radius: 6px;
+      padding: 10px 12px; display: flex; flex-direction: column; gap: 6px;
+    }
+    .hero-card-title { font-weight: 600; font-size: 12px; color: #93c5fd; }
+    .hero-card-desc { font-size: 12px; color: var(--text-dim); flex: 1; }
+    .turn-card { background: var(--bg-panel); border: 1px solid var(--border); border-radius: 7px; padding: 11px 14px; }
+    .turn-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+    .role-pill {
+      font-family: var(--font-mono); font-size: 11px; font-weight: 600; padding: 2px 8px;
+      border-radius: 4px; border: 1px solid var(--border); background: var(--bg-input);
+    }
+    .role-Director { color: var(--role-director); border-color: rgba(234, 179, 8, 0.4); }
+    .role-Engineer { color: var(--role-engineer); border-color: rgba(96, 165, 250, 0.4); }
+    .role-Reviewer { color: var(--role-reviewer); border-color: rgba(45, 212, 191, 0.4); }
+    .tool-block { margin-top: 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-input); }
+    .tool-block summary { padding: 5px 10px; font-family: var(--font-mono); font-size: 11.5px; color: var(--text-dim); cursor: pointer; }
+    .tool-block pre { margin: 0; padding: 8px 10px; border-top: 1px solid var(--border); font-family: var(--font-mono); font-size: 11.5px; color: var(--text-dim); white-space: pre-wrap; }
+    .sys-line { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-muted); padding: 5px 10px; border-left: 2px solid var(--border-strong); }
+    .sys-line.ok { color: #86efac; border-left-color: var(--ok); }
+    .sys-line.error { color: #fca5a5; border-left-color: var(--danger); }
+    .approval-drawer {
+      border-top: 2px solid var(--warn); background: #17130b; padding: 12px 16px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .approval-drawer.hidden { display: none; }
+    .approval-tag { font-family: var(--font-mono); font-size: 10.5px; padding: 2px 6px; border-radius: 3px; background: rgba(245, 158, 11, 0.22); color: #fbbf24; margin-right: 8px; }
+    .approval-diff {
+      background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; padding: 8px 10px;
+      font-family: var(--font-mono); font-size: 11.5px; margin: 0; white-space: pre-wrap;
+    }
+    .diff-add { color: #86efac; }
+    .diff-del { color: #fca5a5; }
+    .diff-hdr { color: #93c5fd; }
+    .approval-actions { display: flex; gap: 8px; align-items: center; }
+    .composer { border-top: 1px solid var(--border); background: var(--bg-panel); padding: 10px 16px; display: flex; gap: 10px; align-items: flex-end; }
+    .composer textarea {
+      flex: 1; background: var(--bg-input); color: var(--text); border: 1px solid var(--border);
+      border-radius: 5px; padding: 8px 10px; font-family: inherit; font-size: 13px; resize: none;
+    }
+    .tabs { display: flex; border-bottom: 1px solid var(--border); }
+    .tab {
+      flex: 1; background: transparent; border: none; border-bottom: 2px solid transparent;
+      color: var(--text-dim); padding: 9px 8px; font-size: 12px; font-weight: 500; cursor: pointer;
+    }
+    .tab.active { color: var(--text); border-bottom-color: var(--accent); }
+    .tab-body { flex: 1; overflow-y: auto; min-height: 0; }
+    .tab-panel { display: none; padding: 12px; }
+    .tab-panel.active { display: block; }
+    .code-view { margin: 0; font-family: var(--font-mono); font-size: 11.5px; white-space: pre-wrap; word-break: break-word; }
+    .info-card { background: var(--bg-input); border: 1px solid var(--border); border-radius: 5px; padding: 8px 10px; font-size: 12px; margin-bottom: 6px; }
+    .info-card-head { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); margin-bottom: 4px; }
+    .badge { font-family: var(--font-mono); font-size: 10px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); }
+    .badge-verified { color: #86efac; border-color: rgba(34, 197, 94, 0.4); }
+    .badge-unverified { color: #fcd34d; border-color: rgba(245, 158, 11, 0.4); }
+    .quote-box { margin-top: 5px; padding-left: 8px; border-left: 2px solid var(--border-strong); color: var(--text-dim); font-size: 11.5px; }
+    .muted { color: var(--text-muted); }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="demo-banner">
+    <span><strong>Interactive Live Demo</strong> — Simulated Meridian Workstation running in your browser (no Ollama install required).</span>
+    <span>
+      <a href="https://github.com/Alphalite07/Local-AI-Workbench" target="_blank" rel="noopener">GitHub Repository</a>
+      &nbsp;·&nbsp;
+      <a href="https://github.com/Alphalite07/Local-AI-Workbench/releases" target="_blank" rel="noopener">Releases</a>
+    </span>
+  </div>
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <circle cx="12" cy="12" r="9"></circle>
+            <polygon points="14.5 9.5 13 13 9.5 14.5 11 11 14.5 9.5" fill="currentColor"></polygon>
+          </svg>
+        </span>
+        <span>Meridian</span>
+        <span class="version-tag">v0.1.0</span>
+      </div>
+      <div class="divider"></div>
+      <label class="field-inline">
+        <span class="field-label">Project</span>
+        <select id="projectSelect" class="select">
+          <option value="engineering">Default Workspace (engineering)</option>
+          <option value="research">Paleobioacoustics (research)</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="topbar-center">
+      <label class="field-inline">
+        <span class="field-label">Policy</span>
+        <select id="policySelect" class="select">
+          <option value="guarded">Guarded</option>
+          <option value="strict">Strict</option>
+          <option value="autonomous">Autonomous</option>
+        </select>
+      </label>
+      <button id="btnOffline" class="pill pill-offline on">Offline: ON</button>
+    </div>
+
+    <div class="topbar-right">
+      <div class="ws-indicator">
+        <span class="ws-dot"></span>
+        <span id="statusBadge">Idle</span>
+      </div>
+      <span id="roundBadge" class="round-badge">0/24</span>
+      <button id="btnResetDemo" class="btn btn-ghost">Reset Demo</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="rail-left">
+      <div class="pane-header"><span>Workspace</span></div>
+      <div id="workspacePath" class="subpath">./data/projects/default/workspace</div>
+      <div id="fileTree" class="file-tree"></div>
+      <div class="stats-bar" id="statsBar"></div>
+    </aside>
+
+    <section class="stage">
+      <div class="stage-header">
+        <span id="runMeta" class="muted">Click a demo scenario below or enter your own objective to see the 3-agent team in action.</span>
+      </div>
+
+      <div id="timeline" class="timeline">
+        <div class="empty-hero" id="emptyHero">
+          <div class="hero-title">Meridian Multi-Agent Workstation</div>
+          <p class="hero-sub">
+            Human-gated collaboration between <strong>Director</strong>, <strong>Engineer</strong>, and <strong>Reviewer</strong>
+            with isolated project SQLite stores, hybrid FTS5 + vector RAG, verbatim evidence verification, and diff-previewed sandboxing.
+          </p>
+          <div class="hero-grid">
+            <div class="hero-card">
+              <div class="hero-card-title">Engineering Demo</div>
+              <div class="hero-card-desc">Watch Director plan <code>board.md</code>, Engineer propose a diff-gated Python module, and Reviewer run tests.</div>
+              <button type="button" id="btnDemoEng" class="btn btn-primary">Run Engineering Demo</button>
+            </div>
+            <div class="hero-card">
+              <div class="hero-card-title">Research Demo</div>
+              <div class="hero-card-desc">Watch hybrid FTS5 + vector search, verbatim quote checking, and multi-domain verification in the Evidence Ledger.</div>
+              <button type="button" id="btnDemoRes" class="btn btn-primary">Run Research Demo</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="approvalDrawer" class="approval-drawer hidden">
+        <div>
+          <span id="approvalTag" class="approval-tag">ENGINEER / WRITE</span>
+          <strong id="approvalTitle">Create calc.py</strong>
+        </div>
+        <pre id="approvalDiff" class="approval-diff"></pre>
+        <div class="approval-actions">
+          <button id="btnAllow" class="btn btn-primary">Allow</button>
+          <button id="btnDeny" class="btn btn-danger">Deny</button>
+        </div>
+      </div>
+
+      <form id="composerForm" class="composer">
+        <textarea id="objectiveInput" rows="2" placeholder="Enter an objective or click a demo button above..."></textarea>
+        <button type="submit" class="btn btn-primary">Run</button>
+      </form>
+    </section>
+
+    <aside class="rail-right">
+      <div class="tabs">
+        <button class="tab active" data-tab="board">Board</button>
+        <button class="tab" data-tab="file">File</button>
+        <button class="tab" data-tab="evidence">Evidence</button>
+        <button class="tab" data-tab="audit">Audit</button>
+      </div>
+      <div class="tab-body">
+        <div id="tab-board" class="tab-panel active">
+          <pre id="boardContent" class="code-view muted">No board.md yet.</pre>
+        </div>
+        <div id="tab-file" class="tab-panel">
+          <div id="filePreviewHeader" class="subpath">Select a file from the workspace tree.</div>
+          <pre id="filePreviewText" class="code-view"></pre>
+        </div>
+        <div id="tab-evidence" class="tab-panel">
+          <div id="evidenceBox"></div>
+        </div>
+        <div id="tab-audit" class="tab-panel">
+          <div id="auditBox"></div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    const els = {
+      projectSelect: document.getElementById("projectSelect"),
+      policySelect: document.getElementById("policySelect"),
+      btnOffline: document.getElementById("btnOffline"),
+      statusBadge: document.getElementById("statusBadge"),
+      roundBadge: document.getElementById("roundBadge"),
+      btnResetDemo: document.getElementById("btnResetDemo"),
+      workspacePath: document.getElementById("workspacePath"),
+      fileTree: document.getElementById("fileTree"),
+      statsBar: document.getElementById("statsBar"),
+      runMeta: document.getElementById("runMeta"),
+      timeline: document.getElementById("timeline"),
+      emptyHero: document.getElementById("emptyHero"),
+      approvalDrawer: document.getElementById("approvalDrawer"),
+      approvalTag: document.getElementById("approvalTag"),
+      approvalTitle: document.getElementById("approvalTitle"),
+      approvalDiff: document.getElementById("approvalDiff"),
+      btnAllow: document.getElementById("btnAllow"),
+      btnDeny: document.getElementById("btnDeny"),
+      composerForm: document.getElementById("composerForm"),
+      objectiveInput: document.getElementById("objectiveInput"),
+      boardContent: document.getElementById("boardContent"),
+      filePreviewHeader: document.getElementById("filePreviewHeader"),
+      filePreviewText: document.getElementById("filePreviewText"),
+      evidenceBox: document.getElementById("evidenceBox"),
+      auditBox: document.getElementById("auditBox"),
+    };
+
+    let offline = true;
+    let approvalResolver = null;
+    let files = {};
+    let findings = [];
+    let audit = [];
+
+    function resetState(mode) {
+      els.projectSelect.value = mode;
+      els.timeline.innerHTML = "";
+      els.timeline.appendChild(els.emptyHero);
+      els.emptyHero.classList.remove("hidden");
+      els.approvalDrawer.classList.add("hidden");
+      els.statusBadge.textContent = "Idle";
+      els.roundBadge.textContent = "0/24";
+      els.runMeta.textContent = "Ready. Click a demo scenario or enter an objective.";
+      if (mode === "engineering") {
+        els.workspacePath.textContent = "./data/projects/default/workspace";
+        files = { "README.md": "# Default Workspace\nLocal engineering sandbox.\n" };
+        findings = [];
+      } else {
+        els.workspacePath.textContent = "./data/projects/paleo/workspace";
+        files = {
+          "gleich_2005.txt": "Cochlear duct length predicts best hearing frequency in archosaurs.\nTheropod hearing cutoff stays below 5 kHz.",
+          "manley_2018.txt": "Mammaliaformes evolved high-frequency hearing above 7 kHz via middle ear ossicle miniaturization.",
+        };
+        findings = [];
+      }
+      audit = [];
+      renderSidebars();
+    }
+
+    function renderSidebars() {
+      els.fileTree.innerHTML = "";
+      for (const [name, content] of Object.entries(files)) {
+        const div = document.createElement("div");
+        div.className = "file-item";
+        div.innerHTML = `<span>${name}</span><span class="muted">${content.length}B</span>`;
+        div.onclick = () => {
+          document.querySelector('[data-tab="file"]').click();
+          els.filePreviewHeader.textContent = name;
+          els.filePreviewText.textContent = content;
+        };
+        els.fileTree.appendChild(div);
+      }
+      els.boardContent.textContent = files["board.md"] || "No board.md yet.";
+      els.boardContent.classList.toggle("muted", !files["board.md"]);
+      els.statsBar.innerHTML = `
+        <span>Files: ${Object.keys(files).length}</span>
+        <span>Findings: ${findings.length}</span>
+        <span>Audit: ${audit.length}</span>
+        <span>Offline: ${offline ? "ON" : "OFF"}</span>
+      `;
+      els.evidenceBox.innerHTML = findings.length
+        ? findings.map((f) => `
+          <div class="info-card">
+            <div class="info-card-head"><strong>F${f.fid} <span class="badge badge-${f.status}">${f.status}</span></strong><span>${f.domains}</span></div>
+            <div>${f.claim}</div>
+            <div class="quote-box">${f.quote}</div>
+          </div>`).join("")
+        : `<div class="muted">No findings recorded yet.</div>`;
+      els.auditBox.innerHTML = audit.length
+        ? audit.map((a) => `
+          <div class="info-card">
+            <div class="info-card-head"><span>${a.actor} · ${a.cat}</span><span>${a.outcome}</span></div>
+            <div class="muted">${a.target}</div>
+          </div>`).join("")
+        : `<div class="muted">No audit events yet.</div>`;
+    }
+
+    function addTurn(role, round, text, toolCall, toolRes) {
+      els.emptyHero.classList.add("hidden");
+      const card = document.createElement("div");
+      card.className = "turn-card";
+      card.innerHTML = `
+        <div class="turn-head">
+          <span class="role-pill role-${role}">${role}</span>
+          <span class="muted">round ${round}</span>
+        </div>
+        <div>${text}</div>
+        ${toolCall ? `<details class="tool-block"><summary>Call: ${toolCall}</summary><pre>${toolRes}</pre></details>` : ""}
+      `;
+      els.timeline.appendChild(card);
+      els.timeline.scrollTop = els.timeline.scrollHeight;
+    }
+
+    function wait(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+    function askGate(actor, cat, title, diffLines) {
+      if (els.policySelect.value === "autonomous") {
+        audit.unshift({ actor, cat, target: title, outcome: "auto-approved" });
+        renderSidebars();
+        return Promise.resolve(true);
+      }
+      els.approvalTag.textContent = `${actor.toUpperCase()} / ${cat.toUpperCase()}`;
+      els.approvalTitle.textContent = title;
+      els.approvalDiff.innerHTML = diffLines.map((l) =>
+        l.startsWith("+") ? `<span class="diff-add">${l}</span>` :
+        l.startsWith("-") ? `<span class="diff-del">${l}</span>` :
+        l.startsWith("@@") ? `<span class="diff-hdr">${l}</span>` : l
+      ).join("\n");
+      els.approvalDrawer.classList.remove("hidden");
+      return new Promise((resolve) => { approvalResolver = resolve; });
+    }
+
+    els.btnAllow.onclick = () => {
+      els.approvalDrawer.classList.add("hidden");
+      if (approvalResolver) { approvalResolver(true); approvalResolver = null; }
+    };
+    els.btnDeny.onclick = () => {
+      els.approvalDrawer.classList.add("hidden");
+      if (approvalResolver) { approvalResolver(false); approvalResolver = null; }
+    };
+
+    async function runEngineeringDemo(customObjective) {
+      resetState("engineering");
+      const obj = customObjective || "Build a temperature converter module with unit tests and verify it passes.";
+      els.runMeta.textContent = `Run #1 (engineering): ${obj}`;
+      els.statusBadge.textContent = "Director (1/24)";
+      els.roundBadge.textContent = "1/24";
+
+      await wait(350);
+      files["board.md"] = "# Plan\n- [x] Inspect workspace\n- [ ] Implement converter.py\n- [ ] Run unittest verification\n";
+      audit.unshift({ actor: "Director", cat: "write", target: "board.md", outcome: "ok" });
+      renderSidebars();
+      addTurn("Director", 1, "Created checklist in <code>board.md</code> and handed off to Engineer.", "update_board + handoff_to('Engineer')", files["board.md"]);
+
+      await wait(550);
+      els.statusBadge.textContent = "Engineer (2/24)";
+      els.roundBadge.textContent = "2/24";
+      const approved = await askGate("Engineer", "write", "Create converter.py", [
+        "--- a/converter.py",
+        "+++ b/converter.py",
+        "@@ -0,0 +1,6 @@",
+        "+def c_to_f(c: float) -> float:",
+        "+    return (c * 9.0 / 5.0) + 32.0",
+        "+",
+        "+def f_to_c(f: float) -> float:",
+        "+    return (f - 32.0) * 5.0 / 9.0",
+      ]);
+      if (!approved) {
+        audit.unshift({ actor: "Engineer", cat: "write", target: "converter.py", outcome: "denied" });
+        renderSidebars();
+        const line = document.createElement("div");
+        line.className = "sys-line error";
+        line.textContent = "Engineer write denied by human gate. Run paused.";
+        els.timeline.appendChild(line);
+        els.statusBadge.textContent = "Paused";
+        return;
+      }
+      files["converter.py"] = "def c_to_f(c: float) -> float:\n    return (c * 9.0 / 5.0) + 32.0\n\ndef f_to_c(f: float) -> float:\n    return (f - 32.0) * 5.0 / 9.0\n";
+      files["board.md"] = "# Plan\n- [x] Inspect workspace\n- [x] Implement converter.py\n- [x] Run unittest verification\n";
+      audit.unshift({ actor: "Engineer", cat: "write", target: "converter.py", outcome: "approved" });
+      renderSidebars();
+      addTurn("Engineer", 2, "Implemented <code>converter.py</code> (AST syntax verified) and handed off to Reviewer.", "write_file('converter.py')", "Wrote converter.py (139 chars).");
+
+      await wait(550);
+      els.statusBadge.textContent = "Reviewer (3/24)";
+      els.roundBadge.textContent = "3/24";
+      audit.unshift({ actor: "Reviewer", cat: "exec", target: "python -m unittest", outcome: "exit:0" });
+      renderSidebars();
+      addTurn("Reviewer", 3, "Verified <code>converter.py</code> edge cases and unit tests pass. Calling <code>complete_task</code>.", "run_command('python -m unittest')", "exit code 0\nRan 4 tests in 0.012s — OK");
+
+      const done = document.createElement("div");
+      done.className = "sys-line ok";
+      done.textContent = "Run #1 completed (3 rounds, 1.4s): converter.py implemented and verified.";
+      els.timeline.appendChild(done);
+      els.statusBadge.textContent = "Idle (completed)";
+    }
+
+    async function runResearchDemo(customObjective) {
+      resetState("research");
+      const obj = customObjective || "Compare Mesozoic archosaur and mammaliaform high-frequency hearing limits using indexed sources.";
+      els.runMeta.textContent = `Run #1 (research): ${obj}`;
+      els.statusBadge.textContent = "Director (1/24)";
+      els.roundBadge.textContent = "1/24";
+
+      await wait(350);
+      files["board.md"] = "# Research Plan\n- [x] Search local indexed library\n- [ ] Record verbatim-quoted findings\n- [ ] Cross-check multi-domain evidence\n";
+      renderSidebars();
+      addTurn("Director", 1, "Broke objective into verifiable sub-questions in <code>board.md</code> and delegated to Lead Researcher.", "handoff_to('Engineer')", "Search local library and record verbatim-quoted findings.");
+
+      await wait(550);
+      els.statusBadge.textContent = "Engineer (2/24)";
+      els.roundBadge.textContent = "2/24";
+      findings.push({
+        fid: 1,
+        status: "unverified",
+        domains: "local:S1, local:S2",
+        claim: "Mammaliaformes achieved high-frequency hearing (>7 kHz) while theropod cutoffs remained below 5 kHz.",
+        quote: "Theropod hearing cutoff stays below 5 kHz. | Mammaliaformes evolved high-frequency hearing above 7 kHz.",
+      });
+      renderSidebars();
+      addTurn("Engineer", 2, "Retrieved passages via hybrid FTS5 + vector search and recorded Finding <strong>F1</strong> with verbatim quotes.", "add_finding(F1)", "Finding F1 saved (quote_verified=True, domains=2).");
+
+      await wait(550);
+      els.statusBadge.textContent = "Reviewer (3/24)";
+      els.roundBadge.textContent = "3/24";
+      findings[0].status = "verified";
+      files["reports/hearing_v1.md"] = "# Mesozoic Auditory Limits\n\n- **F1** [verified] Mammaliaformes >7 kHz vs Theropoda <5 kHz.\n";
+      audit.unshift({ actor: "Reviewer", cat: "verify", target: "F1", outcome: "verified (2 domains)" });
+      renderSidebars();
+      document.querySelector('[data-tab="evidence"]').click();
+      addTurn("Reviewer", 3, "Confirmed verbatim quotes and 2 independent sources for <strong>F1</strong>. Marked verified and completed task.", "verify_finding(1, 'verified')", "F1 marked 'verified'.");
+
+      const done = document.createElement("div");
+      done.className = "sys-line ok";
+      done.textContent = "Run #1 completed (3 rounds, 1.5s): Evidence Ledger verified and report exported.";
+      els.timeline.appendChild(done);
+      els.statusBadge.textContent = "Idle (completed)";
+    }
+
+    document.querySelectorAll(".tab").forEach((tab) => {
+      tab.onclick = () => {
+        document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
+        document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+        tab.classList.add("active");
+        document.getElementById(`tab-${tab.dataset.tab}`).classList.add("active");
+      };
+    });
+
+    els.projectSelect.onchange = () => resetState(els.projectSelect.value);
+    els.btnOffline.onclick = () => {
+      offline = !offline;
+      els.btnOffline.textContent = offline ? "Offline: ON" : "Online (0/40)";
+      els.btnOffline.className = `pill pill-offline ${offline ? "on" : "off"}`;
+      renderSidebars();
+    };
+    els.btnResetDemo.onclick = () => resetState(els.projectSelect.value);
+    document.getElementById("btnDemoEng").onclick = () => runEngineeringDemo();
+    document.getElementById("btnDemoRes").onclick = () => runResearchDemo();
+    els.composerForm.onsubmit = (e) => {
+      e.preventDefault();
+      const txt = els.objectiveInput.value.trim();
+      if (!txt) return;
+      els.objectiveInput.value = "";
+      if (els.projectSelect.value === "research") runResearchDemo(txt);
+      else runEngineeringDemo(txt);
+    };
+
+    resetState("engineering");
+  </script>
+</body>
+</html>
