@@ -361,7 +361,8 @@ class ToolContext:
         if not search_text:
             return "Error: search_text cannot be empty."
         try:
-            old = target.read_text(encoding="utf-8")
+            with target.open("r", encoding="utf-8", newline="") as f:
+                old = f.read()
         except UnicodeDecodeError:
             return "Error: file is not UTF-8 text."
         count = old.count(search_text)
@@ -396,7 +397,8 @@ class ToolContext:
         if not ok:
             return f"Denied: {note}"
         bak = self.policy.backup_file(target)
-        target.write_text(new, encoding="utf-8")
+        with target.open("w", encoding="utf-8", newline="") as f:
+            f.write(new)
         self.store.log_audit(self.current_role, "edit", path, "ok", f"backup={bak}")
         if self.on_event:
             self.on_event("workspace_changed", {"path": path})
