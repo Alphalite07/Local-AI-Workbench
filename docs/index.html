@@ -221,7 +221,7 @@
         <span class="field-label">Project</span>
         <select id="projectSelect" class="select">
           <option value="engineering">Default Workspace (engineering)</option>
-          <option value="research">Paleobioacoustics (research)</option>
+          <option value="research">Literature Review (research)</option>
         </select>
       </label>
     </div>
@@ -375,10 +375,10 @@
         files = { "README.md": "# Default Workspace\nLocal engineering sandbox.\n" };
         findings = [];
       } else {
-        els.workspacePath.textContent = "./data/projects/paleo/workspace";
+        els.workspacePath.textContent = "./data/projects/literature-review/workspace";
         files = {
-          "gleich_2005.txt": "Cochlear duct length predicts best hearing frequency in archosaurs.\nTheropod hearing cutoff stays below 5 kHz.",
-          "manley_2018.txt": "Mammaliaformes evolved high-frequency hearing above 7 kHz via middle ear ossicle miniaturization.",
+          "hybrid_rag_notes.txt": "Hybrid retrieval combines sparse BM25 lexical matching with dense vector similarity.\nReciprocal Rank Fusion (RRF) merges ranked lists without score normalization.",
+          "sqlite_fts5_benchmark.txt": "SQLite FTS5 with porter stemming supports sub-millisecond local keyword queries.\nCombining FTS5 and vector search improves recall on domain terminology.",
         };
         findings = [];
       }
@@ -526,7 +526,7 @@
 
     async function runResearchDemo(customObjective) {
       resetState("research");
-      const obj = customObjective || "Compare Mesozoic archosaur and mammaliaform high-frequency hearing limits using indexed sources.";
+      const obj = customObjective || "Synthesize how hybrid FTS5 and vector search improve local retrieval using indexed sources.";
       els.runMeta.textContent = `Run #1 (research): ${obj}`;
       els.statusBadge.textContent = "Director (1/24)";
       els.roundBadge.textContent = "1/24";
@@ -543,8 +543,8 @@
         fid: 1,
         status: "unverified",
         domains: "local:S1, local:S2",
-        claim: "Mammaliaformes achieved high-frequency hearing (>7 kHz) while theropod cutoffs remained below 5 kHz.",
-        quote: "Theropod hearing cutoff stays below 5 kHz. | Mammaliaformes evolved high-frequency hearing above 7 kHz.",
+        claim: "Hybrid retrieval fuses BM25/FTS5 lexical matching and dense vector search via RRF to improve recall without score normalization.",
+        quote: "Reciprocal Rank Fusion (RRF) merges ranked lists without score normalization. | Combining FTS5 and vector search improves recall on domain terminology.",
       });
       renderSidebars();
       addTurn("Engineer", 2, "Retrieved passages via hybrid FTS5 + vector search and recorded Finding <strong>F1</strong> with verbatim quotes.", "add_finding(F1)", "Finding F1 saved (quote_verified=True, domains=2).");
@@ -553,7 +553,7 @@
       els.statusBadge.textContent = "Reviewer (3/24)";
       els.roundBadge.textContent = "3/24";
       findings[0].status = "verified";
-      files["reports/hearing_v1.md"] = "# Mesozoic Auditory Limits\n\n- **F1** [verified] Mammaliaformes >7 kHz vs Theropoda <5 kHz.\n";
+      files["reports/literature_review_v1.md"] = "# Hybrid Retrieval Literature Review\n\n- **F1** [verified] Hybrid FTS5 + vector search fused via RRF improves recall.\n";
       audit.unshift({ actor: "Reviewer", cat: "verify", target: "F1", outcome: "verified (2 domains)" });
       renderSidebars();
       document.querySelector('[data-tab="evidence"]').click();
